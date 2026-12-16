@@ -1,0 +1,41 @@
+ticket_id,subject,message,created_on
+T-2001,EIN status?,"Can you tell me where my EIN application is? My bank keeps asking for it. Thanks, Hana",2026-12-03
+T-2002,Annual report fee amount,"How much is the state fee for my annual report this year? Thanks, Ben",2026-11-25
+T-2003,Bank verification call,"The bank wants a video call to verify me. Is this normal? Thanks, Dara",2026-11-25
+T-2004,Bank needs proof of address,"My bank needs proof of the company address. Which document shows that? Thanks, Rosa",2026-11-29
+T-2005,Address for IRS,"Do I also need to tell the IRS about my new address? Thanks, Dara",2026-12-03
+T-2006,Late fee on annual report,"I got a notice saying there is a late fee and penalty on my annual report. Is my company in trouble? Urgent. Thanks, Sami",2026-12-02
+T-2007,ITIN timeline,"How long does an ITIN usually take? Thanks, Rosa",2026-11-30
+T-2008,Change member address,"I need to update a member's home address. Where do I do that? Thanks, Farah",2026-11-24
+T-2009,EIN taking forever,"It has been over a month. I can't open a bank account without the EIN. Please help, this is urgent. Thanks, Ben",2026-11-29
+T-2010,Which bank can I use?,"I'm not a US resident. Which banks will open an account for my new LLC? Thanks, Eli",2026-11-27
+T-2011,Refund request,"I ordered a service by mistake. Can I get a refund? Thanks, Jun",2026-11-27
+T-2012,Did I get any mail?,"Can you check whether any state mail arrived for my company this month? Thanks, Eli",2026-11-26
+T-2013,Do I need an SSN for a bank?,"Can I open a business account without an SSN? Thanks, Gabe",2026-12-07
+T-2014,EIN letter missing,"I got an EIN number by email but no official letter. Does my bank need the letter? Thanks, Eli",2026-11-27
+T-2015,Forward my mail,"Can you forward the original letter to me physically? Thanks, Jun",2026-11-27
+T-2016,Update mailing address,"Please update my mailing address. I moved last month. Thanks, Rosa",2026-11-24
+T-2017,Bank account frozen,"My business bank account was frozen this morning and I have payroll tomorrow. What should I send them? Urgent. Thanks, Yara",2026-11-28
+T-2018,Do I need to file an annual report?,"My LLC had no income this year. Do I still need to file? Thanks, Wen",2026-12-06
+T-2019,Still waiting on my EIN,"Hi, I ordered my EIN three weeks ago and still have nothing. Is something wrong with my application? Thanks, Jun",2026-11-26
+T-2020,Wrong name on EIN,"The responsible party name on my EIN confirmation looks misspelled. How do I fix it? Thanks, Gabe",2026-11-30
+T-2021,EIN for second company,"I have a second LLC now. Do I need a separate EIN or can I reuse the first one? Thanks, Leo",2026-11-24
+T-2022,Official notice in mail,"I see a letter from the state in my mailbox marked final notice. What does it mean? Urgent. Thanks, Ana",2026-12-08
+T-2023,EIN delay again,"Following up again on my EIN. No update in 10 days. Thanks, Mira",2026-12-06
+T-2024,Charged twice,"I see two charges for my annual report on my card. Please check. Thanks, Kemi",2026-12-03
+T-2025,Second bank account,"Can I open accounts at two banks for the same LLC? Thanks, Ben",2026-11-29
+T-2026,Why was I charged for an annual report?,"I got a charge for an annual report. I thought that was included. Can you explain? Thanks, Leo",2026-12-04
+T-2027,Do I need an ITIN?,"Someone told me I need an ITIN for my LLC. Is that true? Thanks, Quinn",2026-11-30
+T-2028,Mail scan unreadable,"The scan of my last letter is blurry. Can you rescan it? Thanks, Jun",2026-12-03
+T-2029,When will I get my EIN,"Just checking on the timeline for my EIN. Do you have an estimate? Thanks, Kemi",2026-12-08
+T-2030,Bank application declined,"My bank application was declined. Can I apply somewhere else? Thanks, Rosa",2026-12-02
+T-2031,Address change cost,"Is there a fee to change the company address with the state? Thanks, Vik",2026-12-07
+T-2032,Bank asking for documents,"The bank wants my operating agreement and EIN letter. Where do I download these? Thanks, Nico",2026-12-05
+T-2033,Need EIN before Friday,"My payment processor shuts my account Friday without an EIN. Can this be expedited? Very urgent. Thanks, Priya",2026-11-28
+T-2034,Cancel my order,"Please cancel my order. I decided to form in a different state. Thanks, Ivo",2026-12-08
+T-2035,Change my business address,"We moved offices. How do I update the address on file with the state? Thanks, Chen",2026-12-02
+T-2036,Annual report due date,"When is my annual report due? I don't want to miss it. Thanks, Ben",2026-11-24
+T-2037,Is my EIN application rejected?,"I saw a note that my EIN needs more info. What do you need from me? Thanks, Chen",2026-11-28
+T-2038,Wrong address on documents,"My formation documents show an old address. Can that be corrected? Thanks, Ben",2026-12-02
+T-2039,Annual report receipt,"Can you send me a receipt for the annual report payment for my accountant? Thanks, Ana",2026-12-05
+T-2040,Refund status,"I asked for a refund last week. Any update? Thanks, Jun",2026-12-06

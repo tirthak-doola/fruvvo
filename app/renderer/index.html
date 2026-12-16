@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:">
+<title>Fruvvo</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div class="panel" id="panel">
+
+  <!-- All bots -->
+  <section class="view" id="grid-view" aria-label="Your bots">
+    <header class="bar">
+      <div class="title"><span class="face logo" id="logo"></span><h1>Fruvvo</h1></div>
+      <button class="icon" id="refresh" type="button" title="Refresh bots" aria-label="Refresh bots">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.34-5.66" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><path d="M20 4v5h-5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </button>
+    </header>
+    <div class="banner" id="banner" hidden></div>
+    <div class="grid" id="grid"></div>
+    <footer class="foot">
+      <span id="count"></span>
+      <span class="foot-actions">
+        <button class="link" id="open-folder" type="button" title="Files your bots can read and save">Fruvvo folder</button>
+        <button class="link" id="quit" type="button">Quit</button>
+      </span>
+    </footer>
+  </section>
+
+  <!-- Chat with one bot -->
+  <section class="view" id="chat-view" aria-label="Chat" hidden>
+    <header class="bar">
+      <button class="icon" id="back" type="button" title="All bots" aria-label="Back to all bots">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </button>
+      <span class="face" id="chat-face"></span>
+      <div class="who"><b id="chat-name"></b><span id="chat-desc"></span></div>
+      <button class="icon" id="edit-bot" type="button" title="Edit recipe" aria-label="Edit this bot's recipe">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/></svg>
+      </button>
+      <button class="icon" id="new-chat" type="button" title="New chat" aria-label="Start a new chat">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/></svg>
+      </button>
+    </header>
+    <div class="bubbles" id="bubbles" aria-live="polite"></div>
+    <div class="drop-hint" id="drop-hint" hidden>Drop files to attach them</div>
+    <form class="composer" id="composer">
+      <button class="icon attach" id="attach" type="button" title="Attach files" aria-label="Attach files">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11.5l-7.8 7.8a5 5 0 0 1-7.1-7.1l8.5-8.5a3.3 3.3 0 0 1 4.7 4.7l-8.5 8.5a1.7 1.7 0 0 1-2.4-2.4l7.8-7.8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </button>
+      <textarea id="input" rows="1" aria-label="Message"></textarea>
+      <button class="send" id="send" type="submit">Send</button>
+    </form>
+  </section>
+
+  <!-- Make a new bot -->
+  <section class="view" id="build-view" aria-label="New bot" hidden>
+    <header class="bar">
+      <button class="icon" id="build-back" type="button" title="All bots" aria-label="Back to all bots">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </button>
+      <span class="face" id="build-face"></span>
+      <div class="who"><b id="build-title">New bot</b><span id="build-sub">Describe it. Claude writes the recipe.</span></div>
+    </header>
+    <div class="form" id="build-form">
+      <label class="field">
+        <span class="lab">Name</span>
+        <input id="bot-name" type="text" maxlength="30" autocomplete="off" placeholder="For example: Remy">
+      </label>
+      <p class="hint" id="name-hint">One short word works best.</p>
+      <label class="field">
+        <span class="lab">What job should it do?</span>
+        <textarea id="bot-job" rows="6" placeholder="When I paste my meeting notes, list the decisions and the action items with owners, then write a 3-line summary for Slack."></textarea>
+      </label>
+      <p class="hint">Say what you'll give it, what it should do, and what it should give back.</p>
+      <div class="ideas" id="ideas"><span class="lab">Need an idea?</span></div>
+    </div>
+    <div class="form" id="build-review" hidden>
+      <label class="field">
+        <span class="lab">Description</span>
+        <input id="bot-desc" type="text" maxlength="300">
+      </label>
+      <p class="hint">Shows under the bot's face, and tells Claude what the bot is for.</p>
+      <label class="field grow">
+        <span class="lab">Recipe</span>
+        <textarea id="bot-body" class="mono" spellcheck="false"></textarea>
+      </label>
+      <p class="hint">Plain-English instructions. Change anything you like, then save.</p>
+    </div>
+    <div class="status" id="build-status" hidden></div>
+    <footer class="actions">
+      <button class="btn ghost" id="build-alt" type="button" hidden>Start over</button>
+      <button class="btn primary" id="build-go" type="button">Write my bot</button>
+    </footer>
+  </section>
+
+  <!-- Edit a bot's recipe -->
+  <section class="view" id="edit-view" aria-label="Edit recipe" hidden>
+    <header class="bar">
+      <button class="icon" id="edit-back" type="button" title="Back to chat" aria-label="Back to chat">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </button>
+      <span class="face" id="edit-face"></span>
+      <div class="who"><b id="edit-title">Edit recipe</b><span>Changes apply from the next message</span></div>
+    </header>
+    <div class="form">
+      <label class="field grow">
+        <span class="lab">Recipe (SKILL.md)</span>
+        <textarea id="edit-text" class="mono" spellcheck="false"></textarea>
+      </label>
+      <p class="hint">Keep the header between the two --- lines. Everything below it is what the bot follows.</p>
+    </div>
+    <div class="status" id="edit-status" hidden></div>
+    <footer class="actions">
+      <button class="btn danger" id="edit-remove" type="button">Remove bot</button>
+      <span class="spacer"></span>
+      <button class="btn primary" id="edit-save" type="button">Save</button>
+    </footer>
+  </section>
+
+</div>
+<script src="app.js"></script>
+</body>
+</html>
