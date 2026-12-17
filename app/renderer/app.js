@@ -731,7 +731,9 @@
   // ---------- connections: which apps a bot may use ----------
   async function openConnections(bot, opts = {}) {
     if (!bot) return;
-    state.conn = { bot, folder: bot.folder, servers: [], ticks: new Set(), saved: new Set(), needs: [], open: new Set(), loading: true, result: null };
+    state.conn = { bot, folder: bot.folder, servers: [], ticks: new Set(), saved: new Set(), needs: [], open: new Set(), loading: true, result: null, query: '', showOff: false };
+    $('conn-search').value = '';
+    $('conn-search-wrap').hidden = true;
     $('conn-face').innerHTML = faceSVG(bot.name);
     $('conn-title').textContent = `${displayName(bot.name)}'s connections`;
     $('conn-sub').textContent = `Tick what ${displayName(bot.name)} may use`;
@@ -843,7 +845,7 @@
         button('link', 'Connect it on claude.ai', openPage));
       body.append(miss);
     }
-    for (const s of c.servers) body.append(serverCard(s));
+    renderServerList(body, botName);
     const known = new Set(c.servers.flatMap((s) => s.tools.map((t) => t.name)));
     const orphan = [...c.ticks].filter((t) => !known.has(t));
     if (orphan.length) {
@@ -854,6 +856,75 @@
     const changed = n !== c.saved.size || [...c.ticks].some((t) => !c.saved.has(t));
     $('conn-save').disabled = !changed;
     body.scrollTop = keep;
+  }
+
+  // Words to search a server by: its name and its tools' names.
+  function toolWords(t) { return t.short.replace(/_+/g, ' ').toLowerCase(); }
+
+  // Connected apps first (the ones this bot needs or already uses at the top),
+  // then any still connecting, then the rest folded away. A search shows every
+  // match, wherever it is.
+  function renderServerList(body, botName) {
+    const c = state.conn;
+    $('conn-search-wrap').hidden = c.servers.length < 2;
+    const q = (c.query || '').trim().toLowerCase();
+    const words = q.split(/\s+/).filter(Boolean);
+    const hits = (text) => words.every((w) => text.includes(w));
+    const shown = [];
+    for (const s of c.servers) {
+      if (!words.length) { shown.push({ s, tools: [] }); continue; }
+      if (hits(s.display.toLowerCase())) { shown.push({ s, tools: [] }); continue; }
+      const tools = s.tools.filter((t) => hits(toolWords(t)));
+      if (tools.length) shown.push({ s, tools });
+    }
+    const ready = (s) => s.status === 'connected' && s.tools.length > 0;
+    const needed = (s) => c.needs.some((n) => n.server === s.name);
+    const inUse = (s) => s.tools.some((t) => c.ticks.has(t.name));
+    const rank = (s) => (needed(s) ? 0 : inUse(s) ? 1 : 2);
+    const byRank = (a, b) => rank(a.s) - rank(b.s) || a.s.display.localeCompare(b.s.display);
+    const on = shown.filter((x) => ready(x.s)).sort(byRank);
+    const wait = shown.filter((x) => x.s.status === 'pending').sort(byRank);
+    const off = shown.filter((x) => !ready(x.s) && x.s.status !== 'pending').sort(byRank);
+
+    if (words.length && !shown.length) {
+      const none = el('div', 'conn-empty');
+      none.append(el('p', null, `No apps or tools match \u201c${c.query.trim()}\u201d.`),
+        button('btn', 'Clear search', () => { c.query = ''; $('conn-search').value = ''; renderConnections(); $('conn-search').focus(); }));
+      body.append(none);
+      return;
+    }
+    const card = (x) => {
+      const node = serverCard(x.s);
+      if (x.tools.length) {
+        const names = x.tools.slice(0, 3).map((t) => t.short.replace(/_+/g, ' ')).join(', ');
+        node.querySelector('.conn-head').after(el('p', 'conn-match', `Matching tools: ${names}${x.tools.length > 3 ? ` and ${x.tools.length - 3} more` : ''}`));
+      }
+      return node;
+    };
+    if (on.length) {
+      body.append(el('p', 'conn-sec', `Connected \u00b7 ${on.length}`));
+      for (const x of on) body.append(card(x));
+    }
+    if (wait.length) {
+      body.append(el('p', 'conn-sec', `Connecting \u00b7 ${wait.length}`));
+      for (const x of wait) body.append(card(x));
+    }
+    if (off.length) {
+      // Searching opens this part; otherwise it stays folded when connected apps exist.
+      const open = words.length > 0 || c.showOff || !on.length;
+      if (!words.length && on.length) {
+        body.append(button('link conn-fold', open ? `Hide ${off.length} app${off.length === 1 ? '' : 's'} that aren't connected`
+          : `Show ${off.length} app${off.length === 1 ? '' : 's'} that aren't connected`, () => { c.showOff = !c.showOff; renderConnections(); }));
+      } else {
+        body.append(el('p', 'conn-sec', `Not connected \u00b7 ${off.length}`));
+      }
+      if (open && off.some((x) => /auth/.test(x.s.status) && x.s.fromClaudeAi)) {
+        const note = el('p', 'hint', 'Apps marked Needs sign-in: connect them on claude.ai, then click refresh up top. ');
+        note.append(button('link inline', 'Open claude.ai connectors', () => api.openConnectorsPage()));
+        body.append(note);
+      }
+      if (open) for (const x of off) body.append(card(x));
+    }
   }
 
   function serverCard(s) {
@@ -883,7 +954,12 @@
     const [label, tone] = statusLabel(s);
     head.append(box, name, el('span', `pill ${tone}`, label));
     card.append(head);
-    if (!ready) { card.append(el('p', 'conn-sum', statusHint(s))); return card; }
+    if (!ready) {
+      // claude.ai apps that only need signing in share one note above the list.
+      if (/auth/.test(s.status) && s.fromClaudeAi) card.classList.add('slim');
+      else card.append(el('p', 'conn-sum', statusHint(s)));
+      return card;
+    }
     const reads = s.tools.filter((t) => t.kind === 'read');
     const writes = s.tools.filter((t) => t.kind === 'write');
     const rOn = reads.filter((t) => c.ticks.has(t.name)).length;
@@ -1007,6 +1083,12 @@
   $('conn-back').addEventListener('click', () => { const b = state.conn && state.conn.bot; state.conn = null; if (b) openChat(b); else backToGrid(); });
   $('conn-refresh').addEventListener('click', () => loadConnections(true));
   $('conn-save').addEventListener('click', saveConnections);
+  $('conn-search').addEventListener('input', () => {
+    if (!state.conn) return;
+    state.conn.query = $('conn-search').value;
+    $('conn-body').scrollTop = 0;
+    renderConnections();
+  });
   $('add-examples').addEventListener('click', showBuildTeams);
   $('import-bots').addEventListener('click', importBots);
   $('new-chat').addEventListener('click', () => {
@@ -1050,6 +1132,11 @@
     if (e.key !== 'Escape') return;
     if (state.view === 'chat') backToGrid();
     else if (state.view === 'edit') openChat(state.bot);
+    else if (state.view === 'conn' && state.conn && state.conn.query) {
+      state.conn.query = '';
+      $('conn-search').value = '';
+      renderConnections();
+    }
     else if (state.view === 'conn') { const b = state.conn && state.conn.bot; state.conn = null; if (b) openChat(b); else backToGrid(); }
     else if (state.view === 'build') { if (state.build.requestId) api.stop(state.build.requestId); backToGrid(); }
     else api.hide();

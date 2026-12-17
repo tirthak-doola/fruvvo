@@ -63,7 +63,7 @@ A bot can read files and create or edit files in your Fruvvo folder. Anything el
 Claude Code can use the apps you've connected on claude.ai, such as Slack, HubSpot or Google Drive, while you're signed in with your Claude account. A bot can use them only if you allow it:
 
 1. Open the bot and click the plug button at the top.
-2. Fruvvo lists your connectors. Switch one on and the bot may use its tools that look things up. Tools that change things (send, post, edit, delete) stay off unless you tick them under **Choose tools**.
+2. Fruvvo lists your connected apps first; apps that aren't connected are folded underneath. Type in the search box to find an app or a tool by name. Switch an app on and the bot may use its tools that look things up. Tools that change things (send, post, edit, delete) stay off unless you tick them under **Choose tools**.
 3. Click **Save**.
 
 If a bot tries a tool it isn't allowed to use, Fruvvo shows **Allow and try again** under its reply.

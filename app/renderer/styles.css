@@ -235,6 +235,8 @@ button { font: inherit; color: inherit; }
 .hint.works { color: var(--yellow); }
 
 .conn { margin-top: 8px; padding: 10px 11px; border-radius: 11px; background: var(--surface); border: 1px solid var(--line); display: flex; flex-direction: column; gap: 4px; }
+.conn.slim { padding: 7px 11px; }
+.link.inline { padding: 0; color: var(--yellow); font-size: inherit; }
 .conn-head { display: flex; align-items: center; gap: 9px; cursor: pointer; }
 .conn-name { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; }
 .conn-name b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -250,6 +252,15 @@ button { font: inherit; color: inherit; }
 .tools-lab { margin: 6px 0 2px; font-size: 11px; font-weight: 700; color: var(--muted); text-transform: none; }
 .tool { display: flex; align-items: center; gap: 8px; font-size: 12px; padding: 2px 0; cursor: pointer; }
 .tool input { accent-color: var(--yellow); }
+.conn-search { display: flex; align-items: center; gap: 7px; margin: 10px 14px 0; padding: 0 10px; border-radius: 10px; background: var(--surface-2); border: 1px solid var(--line); color: var(--muted); }
+.conn-search[hidden] { display: none; }
+.conn-search:focus-within { border-color: var(--line-hover); }
+.conn-search svg { width: 15px; height: 15px; flex: none; }
+.conn-search input { flex: 1; min-width: 0; font: inherit; font-size: 13px; color: var(--text); background: none; border: 0; outline: none; padding: 8px 0; user-select: text; }
+.conn-search input::-webkit-search-cancel-button { filter: invert(0.7); cursor: pointer; }
+.conn-sec { margin: 10px 2px 0; font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
+.conn-fold { align-self: flex-start; margin-top: 8px; padding-left: 2px; }
+.conn-match { margin: 0; font-size: 11.5px; color: var(--yellow); }
 .conn-empty { margin: 10px 2px; display: flex; flex-direction: column; gap: 8px; align-items: flex-start; color: var(--muted); font-size: 12.5px; }
 .conn-empty .h { margin: 0; color: var(--text); font-weight: 700; }
 .conn-empty p { margin: 0; }
