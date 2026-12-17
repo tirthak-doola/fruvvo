@@ -58,8 +58,12 @@
     const f = (c) => Math.round(amt >= 0 ? c + (255 - c) * amt : c * (1 + amt));
     return `rgb(${f(n >> 16)},${f((n >> 8) & 255)},${f(n & 255)})`;
   }
+  // Short forms stay in capitals: "ticket-qa" -> "Ticket QA", "sop-writer" -> "SOP Writer".
+  const UPPER = new Set(['qa', 'sop', 'l10', 'ein', 'csv', 'kpi', 'irs', 'itin', 'llc', 'crm', 'ai', 'hr', 'cs', 'faq', 'pdf', 'id']);
   function displayName(name) {
-    return String(name).split(/[-_\s]+/).filter(Boolean).map((w) => w[0].toUpperCase() + w.slice(1)).join(' ');
+    return String(name).split(/[-_\s]+/).filter(Boolean)
+      .map((w) => (UPPER.has(w.toLowerCase()) ? w.toUpperCase() : w.toLowerCase() === 'sops' ? 'SOPs' : w[0].toUpperCase() + w.slice(1)))
+      .join(' ');
   }
   let uid = 0;
   // A round, friendly face. The color and small details come from the bot's name.

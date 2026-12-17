@@ -30,8 +30,12 @@ function slugify(name) {
     .replace(/-+$/g, '');
 }
 
+// Short forms stay in capitals: "ticket-qa" -> "Ticket QA".
+const UPPER = new Set(['qa', 'sop', 'l10', 'ein', 'csv', 'kpi', 'irs', 'itin', 'llc', 'crm', 'ai', 'hr', 'cs', 'faq', 'pdf', 'id']);
 function displayName(slug) {
-  return String(slug).split('-').filter(Boolean).map((w) => w[0].toUpperCase() + w.slice(1)).join(' ');
+  return String(slug).split('-').filter(Boolean)
+    .map((w) => (UPPER.has(w) ? w.toUpperCase() : w === 'sops' ? 'SOPs' : w[0].toUpperCase() + w.slice(1)))
+    .join(' ');
 }
 
 // Checks a name the person typed. existing: commands of the bots they already have.
