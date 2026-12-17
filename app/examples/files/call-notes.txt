@@ -1,0 +1,10 @@
+Call notes: Nimbus Payments (partner intro), made-up example for practice
+Attendees: Dana (Nimbus, partnerships lead), Omar (Nimbus, product), Alex (us)
+
+- Nimbus wants to offer US company formation to their non-US merchants inside their dashboard.
+- They have about 400 merchants asking about US entities each month.
+- Dana asked for a co-branded landing page and a referral link first, API later.
+- Omar asked whether we can share order status back with them. Alex said he'd check with product.
+- Pricing: Alex mentioned the standard partner discount of 15%; Dana wants to see it in writing.
+- Next: Alex to send the partner one-pager and referral terms. Dana to share their merchant FAQ.
+- Dana suggested a follow-up call the week after next, no date fixed.

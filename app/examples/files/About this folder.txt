@@ -6,4 +6,5 @@ like reports or drafts.
 Tip: in a Fruvvo chat, click the paperclip to attach a file. Fruvvo copies
 it into this folder for you.
 
-The example files orders.csv and tickets.csv are made up, for practice.
+All the example files here (orders.csv, tickets.csv, transactions.csv and the
+.txt examples) are made up, for practice. Delete them whenever you like.

@@ -1,0 +1,11 @@
+{
+  "always": ["tally"],
+  "teams": [
+    { "id": "operations", "label": "Operations", "bots": ["memo", "sorty", "nudge"] },
+    { "id": "support", "label": "Customer support", "bots": ["echo", "sorty", "lingo"] },
+    { "id": "sales", "label": "Sales and partnerships", "bots": ["follo", "notie", "nudge"] },
+    { "id": "finance", "label": "Bookkeeping and tax", "bots": ["penny", "notie", "nudge"] },
+    { "id": "marketing", "label": "Marketing", "bots": ["spark", "lingo", "memo"] },
+    { "id": "other", "label": "Something else", "bots": ["notie", "memo", "nudge"] }
+  ]
+}

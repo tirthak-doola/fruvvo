@@ -39,11 +39,40 @@ Then click the smiling face in the menu bar (Mac, top right) or by the clock (Wi
 | Your bots (one folder each, with a SKILL.md) | `~/.claude/skills` | `%USERPROFILE%\.claude\skills` |
 | Your Fruvvo folder (files bots read and save) | `~/Fruvvo` | `%USERPROFILE%\Fruvvo` |
 
-The first time Fruvvo opens, it adds five example bots (Tally, Sorty, Memo, Nudge, Lingo) and two files of made-up practice data. It never replaces a bot you already have.
+The first time Fruvvo opens, it adds Tally and some made-up practice files, then asks which team you're on and adds example bots for that team:
+
+| Team | Example bots |
+| --- | --- |
+| Operations | Memo, Sorty, Nudge |
+| Customer support | Echo, Sorty, Lingo |
+| Sales and partnerships | Follo, Notie, Nudge |
+| Bookkeeping and tax | Penny, Notie, Nudge |
+| Marketing | Spark, Lingo, Memo |
+| Something else | Notie, Memo, Nudge |
+
+You can add another team's bots later from **New bot**, under "Or add bots another way". Fruvvo never replaces a bot you already have.
+
+To add a bot someone shared with you, click **New bot**, then **From a folder**, and pick the bot's folder (the one with a SKILL.md in it) or a folder of bots.
 
 ## What a bot can do
 
 A bot can read files and create or edit files in your Fruvvo folder. Anything else that would normally need your approval, such as editing files elsewhere, running programs or using the web, is refused, because nobody is there to click Yes. Use made-up data while you learn, and never give a bot passport numbers, SSNs, ITINs or bank details.
+
+## Connectors: letting a bot use your apps
+
+Claude Code can use the apps you've connected on claude.ai, such as Slack, HubSpot or Google Drive, while you're signed in with your Claude account. A bot can use them only if you allow it:
+
+1. Open the bot and click the plug button at the top.
+2. Fruvvo lists your connectors. Switch one on and the bot may use its tools that look things up. Tools that change things (send, post, edit, delete) stay off unless you tick them under **Choose tools**.
+3. Click **Save**.
+
+If a bot tries a tool it isn't allowed to use, Fruvvo shows **Allow and try again** under its reply.
+
+A recipe can say which apps it works with, with a `connectors:` line in its header, for example `connectors: Slack, HubSpot, Google Sheets (append_values)`. Words in brackets are tools that change things the bot asks for. Fruvvo ticks those for you the first time you open Connections, and nothing is allowed until you click Save.
+
+What you allow is kept on your computer, in Fruvvo's own settings, not in the bot's recipe. Sharing a bot shares the recipe, never your permissions. Bots you add from a folder have any `allowed-tools` line taken out of their recipe for the same reason.
+
+No connectors listed? Connect apps at [claude.ai/customize/connectors](https://claude.ai/customize/connectors), then click refresh in Connections.
 
 ## Update or remove
 
@@ -56,7 +85,7 @@ A bot can read files and create or edit files in your Fruvvo folder. Anything el
 
 ```
 app/            The Electron app (main.js, preload.js, src/, renderer/)
-app/examples/   Example bots and practice files copied in on first start
+app/examples/   Example bots, practice files, and teams.json (which bots each team gets)
 assets/         App icons, drawn in code by tools/make-icons.js
 install.sh      Mac installer
 install.ps1     Windows installer
@@ -70,7 +99,9 @@ npm install
 npx electron .
 ```
 
-How a bot runs: Fruvvo starts `claude -p "/<bot> <your message>" --output-format json --permission-mode acceptEdits` in your Fruvvo folder, shows the `result`, and keeps the `session_id` so follow-ups use `--resume`. New-bot recipes are written by `claude -p` with no tools at all.
+How a bot runs: Fruvvo starts `claude -p "/<bot> <your message>" --output-format json --permission-mode acceptEdits` in your Fruvvo folder, adds `--allowedTools` with the connector tools you allowed for that bot, shows the `result`, and keeps the `session_id` so follow-ups use `--resume`. Tools the bot was refused come back in `permission_denials`, which is what the Allow and try again card reads. New-bot recipes are written by `claude -p` with no tools at all.
+
+How Connections finds your connectors: Fruvvo starts `claude -p` with `--output-format stream-json --verbose`, reads the first `system`/`init` message (it lists every MCP server, its status and its tool names), and stops Claude Code before it asks Claude anything. Allowed tools are stored per bot in `connections.json` in Fruvvo's app data folder.
 
 The installers download Electron 45.6.1 from Electron's GitHub releases and the app from this repository. On a Mac the installer renames Electron.app to Fruvvo.app, hides its Dock icon and re-signs it on that Mac only.
 

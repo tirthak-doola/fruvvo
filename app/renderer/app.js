@@ -5,7 +5,7 @@
 
   const PALETTE = ['#F9C800', '#4F8FF6', '#40E86F', '#FFA5BB', '#FFA66B', '#B9A4F5', '#7CC4F5', '#6FD6B0'];
   const INK = '#141413';
-  const VIEWS = ['grid', 'chat', 'build', 'edit'];
+  const VIEWS = ['grid', 'chat', 'build', 'edit', 'conn'];
 
   const IDEAS = [
     ['Meeting notes', 'When I paste meeting notes, list the decisions, then the action items with the owner and due date for each, then write a 3-line summary I can post in Slack.'],
@@ -17,6 +17,7 @@
   const state = {
     bots: [], view: 'grid', bot: null, chats: new Map(), info: null, colors: new Map(),
     auth: null, build: { stage: 'form', requestId: null, slug: null }, editFolder: null,
+    conn: null, teams: null, teamDone: false, flash: null,
   };
 
   // ---------- helpers ----------
@@ -201,10 +202,16 @@
     } else if (info.error) {
       msg.append(el('b', null, "Couldn't read your bots. "), document.createTextNode(info.error));
       b.append(msg);
-    } else if (info.setup && info.setup.addedBots && info.setup.addedBots.length && !state.welcomed) {
+    } else if (state.flash) {
+      b.className = 'banner info';
+      if (state.flash.title) msg.append(el('b', null, state.flash.title));
+      msg.append(document.createTextNode(state.flash.text));
+      b.append(msg, button('btn', 'OK', () => { state.flash = null; renderBanner(); }));
+    } else if (info.setup && info.setup.addedBots && info.setup.addedBots.length && !info.setup.needsTeam &&
+      !state.teamDone && !state.welcomed) {
       b.className = 'banner info';
       msg.append(el('b', null, 'Welcome! '),
-        document.createTextNode('Five example bots are ready. Try Tally with "Run on orders.csv", or click New bot.'));
+        document.createTextNode('Your example bots are ready. Try Tally with "Run on orders.csv", or click New bot.'));
       b.append(msg, button('btn', 'OK', () => { state.welcomed = true; renderBanner(); }));
     } else {
       b.hidden = true;
@@ -257,8 +264,46 @@
     if (refresh || !state.auth) checkAuth();
   }
 
+  // ---------- which team are you on? (first start) ----------
+  async function teams() {
+    if (!state.teams) {
+      try { const r = await api.listTeams(); state.teams = (r && r.teams) || []; } catch { state.teams = []; }
+    }
+    return state.teams;
+  }
+
+  async function renderPicker() {
+    const p = $('picker');
+    const setup = (state.info && state.info.setup) || {};
+    if (!setup.needsTeam || state.teamDone) { p.hidden = true; return; }
+    const list = await teams();
+    if (!list.length) { p.hidden = true; return; }
+    p.textContent = '';
+    p.append(el('p', 'pk-title', 'Which team are you on?'),
+      el('p', 'pk-sub', "I'll add example bots that fit your work. Tally is already here for everyone."));
+    const chips = el('div', 'pk-chips');
+    for (const t of list) chips.append(button('chip', t.label, () => pickTeam(t)));
+    p.append(chips, button('link pk-skip', 'Skip for now', () => pickTeam(null)));
+    p.hidden = false;
+  }
+
+  async function pickTeam(team) {
+    let r;
+    try { r = await api.chooseTeam(team ? team.id : ''); } catch { r = null; }
+    state.teamDone = true;
+    if (team) {
+      const names = ((r && r.added) || []).filter((n) => n !== 'tally').map(displayName);
+      state.flash = {
+        title: 'Welcome! ',
+        text: `${names.length ? names.join(', ') + ' joined Tally. ' : ''}Try Tally with "Run on orders.csv", or click New bot.`,
+      };
+    }
+    await loadBots(false);
+  }
+
   function renderGrid() {
     renderBanner();
+    renderPicker();
     const grid = $('grid');
     grid.textContent = '';
     for (const bot of state.bots) {
@@ -314,7 +359,53 @@
       row.append(button('btn primary', 'Sign in', signIn));
       d.append(row);
     }
+    if (m.denied && m.denied.length && state.bot) {
+      const apps = m.denied.filter((t) => t.startsWith('mcp__'));
+      const other = m.denied.filter((t) => !t.startsWith('mcp__'));
+      if (apps.length) {
+        const box = el('div', 'denied');
+        box.append(el('p', null, `${displayName(state.bot.name)} wasn't allowed to use ${apps.map(prettyTool).join(', ')}.`));
+        const row = el('div', 'actions-row');
+        row.append(button('btn primary', 'Allow and try again', () => allowAndRetry(m, apps)),
+          button('btn', 'Connections', () => openConnections(state.bot)));
+        box.append(row);
+        d.append(box);
+      }
+      if (other.length) d.append(el('p', 'denied-note', `Fruvvo doesn't let bots ${describeBlocked(other)}.`));
+    }
     return d;
+  }
+
+  // "mcp__claude_ai_HubSpot__search_crm_objects" -> "HubSpot: search crm objects"
+  function prettyTool(name) {
+    const m = String(name).match(/^mcp__(.+?)__(.+)$/);
+    if (!m) return name;
+    const app = m[1].replace(/^claude_ai_/, '').replace(/_+/g, ' ').trim();
+    return `${app}: ${m[2].replace(/_+/g, ' ')}`;
+  }
+
+  function describeBlocked(tools) {
+    const out = new Set();
+    for (const t of tools) {
+      if (/^(Bash|PowerShell)/.test(t)) out.add('run programs');
+      else if (/^Web(Fetch|Search)/.test(t)) out.add('browse the web');
+      else if (/^(Write|Edit|NotebookEdit|MultiEdit)/.test(t)) out.add('change files outside your Fruvvo folder');
+      else out.add(`use ${t}`);
+    }
+    return [...out].join(' or ');
+  }
+
+  async function allowAndRetry(m, tools) {
+    const bot = state.bot;
+    if (!bot) return;
+    const r = await api.addConnections({ folder: bot.folder, tools });
+    if (!r || r.ok === false) return;
+    m.denied = null;
+    bot.allowedCount = (r.allowed || []).length;
+    const chat = chatFor(bot);
+    if (chat.busy) { renderMessages(); return; }
+    $('input').value = 'I allowed that tool for you now. Please try again.';
+    send();
   }
 
   let thinkTimer = null;
@@ -347,6 +438,11 @@
       const links = el('div', 'links');
       links.append(button('chip', 'Attach a file', pickFiles), button('chip', 'Open Fruvvo folder', () => api.openFolder('work')));
       hello.append(f, el('p', null, `${displayName(bot.name)} is ready. Tell it what you need, or attach a file for it to read.`), links);
+      if (bot.connectors && !bot.allowedCount) {
+        const apps = bot.connectors.replace(/\([^)]*\)/g, '').replace(/\s+,/g, ',').trim();
+        hello.append(el('p', 'hint', `${displayName(bot.name)} works with ${apps}. Allow them first.`));
+        links.prepend(button('chip strong', 'Set up connections', () => openConnections(bot)));
+      }
       box.append(hello);
     }
     for (const m of chat.messages) box.append(bubble(m, color));
@@ -402,7 +498,12 @@
     chat.requestId = null;
     if (res.sessionId) chat.sessionId = res.sessionId;
     if (res.stopped) chat.messages.push({ role: 'bot', note: true, text: 'Stopped.' });
-    else chat.messages.push({ role: 'bot', text: res.text || res.error || '', error: !!(res.isError || res.ok === false), signIn: !!res.signIn });
+    else {
+      chat.messages.push({
+        role: 'bot', text: res.text || res.error || '', error: !!(res.isError || res.ok === false),
+        signIn: !!res.signIn, denied: Array.isArray(res.denied) ? res.denied : [],
+      });
+    }
     if (res.signIn) checkAuth();
     chat.justAnswered = true;
     if (state.view === 'chat' && state.bot === bot) {
@@ -502,6 +603,7 @@
     $('name-hint').textContent = 'One short word works best.';
     $('name-hint').className = 'hint';
     $('build-title').textContent = 'New bot';
+    $('build-teams').hidden = true;
     setStatus('build-status', null);
     setBuildStage('form');
     updateBuildFace();
@@ -559,6 +661,11 @@
 
   function showReview(r) {
     state.build.slug = r.slug;
+    state.build.connectors = r.connectors || '';
+    const apps = $('bot-apps');
+    apps.hidden = !state.build.connectors;
+    apps.textContent = state.build.connectors
+      ? `Works with: ${state.build.connectors}. After saving, allow them with the plug button in the chat.` : '';
     $('bot-desc').value = r.description || '';
     $('bot-body').value = r.body || '';
     $('build-title').textContent = displayName(r.slug);
@@ -568,13 +675,244 @@
   }
 
   async function saveBot() {
-    const payload = { slug: state.build.slug, description: $('bot-desc').value, body: $('bot-body').value };
+    const payload = {
+      slug: state.build.slug, description: $('bot-desc').value, body: $('bot-body').value,
+      connectors: state.build.connectors || '',
+    };
     const r = await api.create(payload);
     if (!r || r.ok === false) { setStatus('build-status', 'err', (r && r.error) || "Couldn't save the bot."); return; }
     await loadBots(false);
     const bot = state.bots.find((b) => b.folder === r.folder) || state.bots.find((b) => b.command === r.command);
     if (bot) openChat(bot);
     else backToGrid();
+  }
+
+  // ---------- more ways to add bots ----------
+  async function showBuildTeams() {
+    const box = $('build-teams');
+    if (!box.hidden) { box.hidden = true; return; }
+    const list = await teams();
+    box.textContent = '';
+    box.append(el('span', 'lab', 'Pick a team. Bots you already have are skipped.'));
+    for (const t of list) box.append(button('chip', t.label, () => addTeamBots(t)));
+    box.hidden = false;
+  }
+
+  async function addTeamBots(team) {
+    let r;
+    try { r = await api.chooseTeam(team.id); } catch { r = null; }
+    state.teamDone = true;
+    const names = ((r && r.added) || []).map(displayName);
+    state.flash = names.length
+      ? { title: 'Added: ', text: `${names.join(', ')}.` }
+      : { title: '', text: `You already have all the ${team.label.toLowerCase()} example bots.` };
+    await loadBots(false);
+    backToGrid();
+  }
+
+  async function importBots() {
+    let r;
+    try { r = await api.importBots(); } catch (e) { r = { ok: false, error: String(e && e.message ? e.message : e) }; }
+    if (!r || r.canceled) return;
+    if (r.ok === false) { setStatus('build-status', 'err', r.error || "Couldn't add the bots."); return; }
+    const parts = [];
+    if (r.added && r.added.length) parts.push(`${r.added.map((a) => a.name).join(', ')}.`);
+    for (const sk of r.skipped || []) parts.push(`${sk.name} ${sk.why}.`);
+    for (const n of r.notes || []) parts.push(n);
+    state.flash = { title: r.added && r.added.length ? 'Added: ' : '', text: parts.join(' ') };
+    await loadBots(false);
+    backToGrid();
+  }
+
+  // ---------- connections: which apps a bot may use ----------
+  async function openConnections(bot, opts = {}) {
+    if (!bot) return;
+    state.conn = { bot, folder: bot.folder, servers: [], ticks: new Set(), saved: new Set(), needs: [], open: new Set(), loading: true, result: null };
+    $('conn-face').innerHTML = faceSVG(bot.name);
+    $('conn-title').textContent = `${displayName(bot.name)}'s connections`;
+    $('conn-sub').textContent = `Tick what ${displayName(bot.name)} may use`;
+    showView('conn');
+    await loadConnections(!!opts.refresh);
+  }
+
+  async function loadConnections(refresh) {
+    const c = state.conn;
+    if (!c) return;
+    c.loading = true;
+    renderConnections();
+    let r;
+    try { r = await api.loadConnections({ folder: c.folder, refresh }); } catch (e) { r = { ok: false, error: String(e && e.message ? e.message : e) }; }
+    if (state.conn !== c) return;
+    c.loading = false;
+    c.result = r || { ok: false };
+    if (r && r.ok) {
+      c.servers = r.servers || [];
+      c.saved = new Set(r.allowed || []);
+      c.ticks = new Set(r.allowed || []);
+      c.needs = r.needs || [];
+      // A bot that says which apps it needs gets those ticked for you the first
+      // time. Nothing is allowed until you press Save.
+      if (!c.saved.size) for (const n of c.needs) for (const t of n.ticks) c.ticks.add(t);
+    }
+    renderConnections();
+  }
+
+  function statusLabel(s) {
+    if (s.status === 'connected') return ['Connected', 'ok'];
+    if (/auth/.test(s.status)) return ['Needs sign-in', 'warn'];
+    if (s.status === 'failed') return ['Not working', 'bad'];
+    if (s.status === 'pending') return ['Connecting', 'warn'];
+    return [s.status, 'warn'];
+  }
+
+  function statusHint(s) {
+    if (/auth/.test(s.status)) {
+      return s.fromClaudeAi ? 'Sign in to it on claude.ai (Settings, Connectors), then click refresh up top.'
+        : 'Sign in to it in Claude Code (type /mcp there), then click refresh up top.';
+    }
+    if (s.status === 'failed') return "It isn't answering right now. Try refresh in a minute.";
+    if (s.status === 'connected') return 'It has no tools Fruvvo can use.';
+    return 'Not ready yet. Click refresh in a moment.';
+  }
+
+  function renderConnections() {
+    const c = state.conn;
+    if (!c) return;
+    const body = $('conn-body');
+    const keep = body.scrollTop;
+    body.textContent = '';
+    setStatus('conn-status', null);
+    $('conn-save').disabled = true;
+    $('conn-count').textContent = '';
+    const botName = displayName(c.bot.name);
+    if (c.loading) {
+      const row = el('div', 'row');
+      row.append(dots('#F9C800'), document.createTextNode('Looking for your connectors. This can take up to 30 seconds...'));
+      setStatus('conn-status', 'work', [row]);
+      return;
+    }
+    const r = c.result || {};
+    if (!r.ok) { setStatus('conn-status', 'err', r.error || 'Something went wrong.'); return; }
+    if (!r.found) {
+      const why = r.code === 'not-found'
+        ? "Claude Code isn't installed. Paste the install line from the guide again."
+        : r.code === 'timeout'
+          ? 'Claude Code took too long to list your connectors. Click refresh up top to try again.'
+          : `Couldn't list your connectors.${r.error ? ' ' + r.error : ''}`;
+      setStatus('conn-status', 'err', why);
+      return;
+    }
+    const openPage = () => api.openConnectorsPage();
+    if (!c.servers.length) {
+      const empty = el('div', 'conn-empty');
+      empty.append(el('p', 'h', 'No connectors yet'),
+        el('p', null, 'Connect apps like Slack, HubSpot or Google Drive on claude.ai, then click refresh up top. They show up here while you are signed in to Claude Code with your Claude account.'),
+        button('btn primary', 'Open claude.ai connectors', openPage));
+      body.append(empty);
+    } else {
+      body.append(el('p', 'hint', `${botName} can only use what you tick. Tools that change things stay off unless you tick them.`));
+    }
+    for (const n of c.needs.filter((x) => !x.server)) {
+      const miss = el('div', 'conn-miss');
+      miss.append(el('p', null, `${botName} works with ${n.name}, but it isn't one of your connectors yet.`),
+        button('link', 'Connect it on claude.ai', openPage));
+      body.append(miss);
+    }
+    for (const s of c.servers) body.append(serverCard(s));
+    const known = new Set(c.servers.flatMap((s) => s.tools.map((t) => t.name)));
+    const orphan = [...c.ticks].filter((t) => !known.has(t));
+    if (orphan.length) {
+      body.append(el('p', 'hint', `Also allowed: ${orphan.length} tool${orphan.length === 1 ? '' : 's'} from apps that aren't connected right now.`));
+    }
+    const n = c.ticks.size;
+    $('conn-count').textContent = `${n} tool${n === 1 ? '' : 's'} ticked`;
+    const changed = n !== c.saved.size || [...c.ticks].some((t) => !c.saved.has(t));
+    $('conn-save').disabled = !changed;
+    body.scrollTop = keep;
+  }
+
+  function serverCard(s) {
+    const c = state.conn;
+    const card = el('div', 'conn');
+    const need = c.needs.find((x) => x.server === s.name);
+    const ready = s.status === 'connected' && s.tools.length > 0;
+    const head = el('label', 'conn-head');
+    const box = document.createElement('input');
+    box.type = 'checkbox';
+    box.className = 'switch';
+    box.checked = s.tools.some((t) => c.ticks.has(t.name));
+    box.disabled = !ready;
+    box.setAttribute('aria-label', `Allow ${s.display}`);
+    box.addEventListener('change', () => {
+      if (box.checked) {
+        const ticks = need && need.ticks.length ? need.ticks : s.tools.filter((t) => t.kind === 'read').map((t) => t.name);
+        for (const t of ticks) c.ticks.add(t);
+      } else {
+        for (const t of s.tools) c.ticks.delete(t.name);
+      }
+      renderConnections();
+    });
+    const name = el('span', 'conn-name');
+    name.append(el('b', null, s.display));
+    if (need) name.append(el('span', 'tag', 'Needed'));
+    const [label, tone] = statusLabel(s);
+    head.append(box, name, el('span', `pill ${tone}`, label));
+    card.append(head);
+    if (!ready) { card.append(el('p', 'conn-sum', statusHint(s))); return card; }
+    const reads = s.tools.filter((t) => t.kind === 'read');
+    const writes = s.tools.filter((t) => t.kind === 'write');
+    const rOn = reads.filter((t) => c.ticks.has(t.name)).length;
+    const wOn = writes.filter((t) => c.ticks.has(t.name));
+    card.append(el('p', 'conn-sum', box.checked
+      ? `Looks things up: ${rOn} of ${reads.length}. Changes things: ${wOn.length ? `${wOn.length} of ${writes.length}` : 'off'}.`
+      : `${reads.length} tool${reads.length === 1 ? ' looks' : 's look'} things up, ${writes.length} ${writes.length === 1 ? 'changes' : 'change'} things.`));
+    if (wOn.length) {
+      card.append(el('p', 'conn-warn', `${displayName(c.bot.name)} may change things in ${s.display}: ${wOn.map((t) => t.short.replace(/_+/g, ' ')).join(', ')}.`));
+    }
+    const open = c.open.has(s.name);
+    card.append(button('link conn-more', open ? 'Hide tools' : 'Choose tools', () => {
+      if (open) c.open.delete(s.name); else c.open.add(s.name);
+      renderConnections();
+    }));
+    if (open) {
+      const wrap = el('div', 'tools');
+      for (const kind of ['read', 'write']) {
+        const list = s.tools.filter((t) => t.kind === kind);
+        if (!list.length) continue;
+        wrap.append(el('p', 'tools-lab', kind === 'read' ? 'Looks things up' : 'Changes things (tick only if you trust this bot)'));
+        for (const t of list) {
+          const row = el('label', 'tool');
+          const cb = document.createElement('input');
+          cb.type = 'checkbox';
+          cb.checked = c.ticks.has(t.name);
+          cb.addEventListener('change', () => {
+            if (cb.checked) c.ticks.add(t.name); else c.ticks.delete(t.name);
+            renderConnections();
+          });
+          row.append(cb, el('span', null, t.short.replace(/_+/g, ' ')));
+          wrap.append(row);
+        }
+      }
+      card.append(wrap);
+    }
+    return card;
+  }
+
+  async function saveConnections() {
+    const c = state.conn;
+    if (!c) return;
+    const r = await api.setConnections({ folder: c.folder, tools: [...c.ticks] });
+    if (!r || r.ok === false) { setStatus('conn-status', 'err', (r && r.error) || "Couldn't save."); return; }
+    const bot = c.bot;
+    bot.allowedCount = (r.allowed || []).length;
+    const apps = c.servers.filter((s) => s.tools.some((t) => c.ticks.has(t.name))).map((s) => s.display);
+    state.conn = null;
+    openChat(bot);
+    chatFor(bot).messages.push({
+      role: 'bot', note: true,
+      text: apps.length ? `Saved. ${displayName(bot.name)} may now use ${apps.join(', ')}.` : `Saved. ${displayName(bot.name)} can't use any connectors.`,
+    });
+    renderMessages();
   }
 
   // ---------- edit recipe ----------
@@ -640,6 +978,12 @@
   $('open-folder').addEventListener('click', () => api.openFolder('work'));
   $('back').addEventListener('click', backToGrid);
   $('edit-bot').addEventListener('click', openEditor);
+  $('conn-bot').addEventListener('click', () => openConnections(state.bot));
+  $('conn-back').addEventListener('click', () => { const b = state.conn && state.conn.bot; state.conn = null; if (b) openChat(b); else backToGrid(); });
+  $('conn-refresh').addEventListener('click', () => loadConnections(true));
+  $('conn-save').addEventListener('click', saveConnections);
+  $('add-examples').addEventListener('click', showBuildTeams);
+  $('import-bots').addEventListener('click', importBots);
   $('new-chat').addEventListener('click', () => {
     const chat = state.bot && chatFor(state.bot);
     if (!chat || chat.busy) return;
@@ -681,6 +1025,7 @@
     if (e.key !== 'Escape') return;
     if (state.view === 'chat') backToGrid();
     else if (state.view === 'edit') openChat(state.bot);
+    else if (state.view === 'conn') { const b = state.conn && state.conn.bot; state.conn = null; if (b) openChat(b); else backToGrid(); }
     else if (state.view === 'build') { if (state.build.requestId) api.stop(state.build.requestId); backToGrid(); }
     else api.hide();
   });
@@ -697,7 +1042,9 @@
   setupDrop();
 
   // For testing only: lets the test script drive the page.
-  window.__fruvvo = { state, renderMarkdown, openChat, send, loadBots, backToGrid, openBuilder, addFilesToMessage };
+  window.__fruvvo = {
+    state, renderMarkdown, openChat, send, loadBots, backToGrid, openBuilder, addFilesToMessage, openConnections, prettyTool,
+  };
 
   loadBots(false);
 })();

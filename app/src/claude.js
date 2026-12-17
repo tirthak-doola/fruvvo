@@ -139,8 +139,9 @@ async function findClaude({ refresh = false } = {}) {
 }
 
 // First message: "/<skill> <message>". Follow-ups: just the message, plus
-// --resume so the bot remembers the chat.
-function buildArgs({ command, message, sessionId }) {
+// --resume so the bot remembers the chat. allowedTools: the connector tools
+// you ticked for this bot (see connectors.js); only mcp__ names are passed.
+function buildArgs({ command, message, sessionId, allowedTools = [] }) {
   const text = String(message || '').trim();
   let prompt;
   if (sessionId) {
@@ -150,6 +151,8 @@ function buildArgs({ command, message, sessionId }) {
     prompt = `/${command}${text ? ' ' + text : ''}`;
   }
   const args = ['-p', prompt, '--output-format', 'json', ...PERMISSION_ARGS];
+  const tools = (Array.isArray(allowedTools) ? allowedTools : []).filter((t) => /^mcp__[A-Za-z0-9_-]+$/.test(t));
+  if (tools.length) args.push('--allowedTools', tools.join(','));
   if (sessionId) args.push('--resume', sessionId);
   return args;
 }
@@ -206,7 +209,10 @@ function parseResult(stdout, stderr, code, prevSessionId = null) {
     if (!text && Array.isArray(obj.errors) && obj.errors.length) text = obj.errors.map(String).join('\n');
     if (!text && isError) text = describeSubtype(obj.subtype);
     if (!text) text = '(The bot finished without writing a reply.)';
-    return { isError, signIn: isError && needsSignIn(text), text: isError ? withHint(text) : text, sessionId };
+    // Tools the bot tried to use but wasn't allowed to (nobody was there to say yes).
+    const denied = [...new Set((Array.isArray(obj.permission_denials) ? obj.permission_denials : [])
+      .map((d) => d && (d.tool_name || d.toolName)).filter((n) => typeof n === 'string' && n))];
+    return { isError, signIn: isError && needsSignIn(text), text: isError ? withHint(text) : text, sessionId, denied };
   }
   const raw = String(stderr || '').trim() || String(stdout || '').trim();
   const text = raw ? raw.slice(-1500) : `Claude Code stopped unexpectedly (exit code ${code}).`;
@@ -284,8 +290,8 @@ async function exec(args, { requestId = null, sessionId = null, cwd, timeoutMs =
   });
 }
 
-function run({ requestId, command, message, sessionId = null, cwd, timeoutMs = DEFAULT_TIMEOUT_MS }) {
-  return exec(buildArgs({ command, message, sessionId }), { requestId, sessionId, cwd, timeoutMs });
+function run({ requestId, command, message, sessionId = null, allowedTools = [], cwd, timeoutMs = DEFAULT_TIMEOUT_MS }) {
+  return exec(buildArgs({ command, message, sessionId, allowedTools }), { requestId, sessionId, cwd, timeoutMs });
 }
 
 function draft({ requestId, prompt, cwd = os.tmpdir(), timeoutMs = DRAFT_TIMEOUT_MS }) {

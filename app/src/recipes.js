@@ -57,10 +57,10 @@ function draftPrompt(slug, job) {
     '</what_they_want>',
     '',
     'Rules for the file:',
-    `- Start with YAML frontmatter that has exactly two fields: name: ${slug}, and description: one sentence under 200 characters saying what the bot does and when to use it.`,
+    `- Start with YAML frontmatter with these fields: name: ${slug}; description: one sentence under 200 characters saying what the bot does and when to use it; and, only if the job needs one of the person's apps (for example Slack, HubSpot, Notion, Google Drive or Gmail), connectors: the app names, comma-separated.`,
     `- Then a heading "# ${display}" and instructions written to the bot ("You are ${display}, ...").`,
     '- Number the steps the bot follows, and say exactly what it replies with, in order. Replies are short, friendly and in plain English unless the person asked for something else.',
-    "- The bot runs inside Fruvvo. It can read files and create or edit files in the person's Fruvvo folder (its current folder), and nothing else: no web, no email, no other apps, no running programs. If the job needs a file, the bot uses the file name the person gives, or asks for one. If the job needs something the bot can't do, the bot writes a draft the person can copy instead.",
+    "- The bot runs inside Fruvvo. It can read files and create or edit files in the person's Fruvvo folder (its current folder). It can look things up in the apps listed under connectors, using their tools, once the person allows them in Fruvvo. It never changes anything in an app (no sending, posting, editing or deleting) and never browses the web or runs programs. If the job needs a file, the bot uses the file name the person gives, or asks for one. If an app tool is refused, the bot says which app to allow in Fruvvo's Connections. If the job needs something the bot can't do, it writes a draft the person can copy instead.",
     '- Include these rules: never invent numbers, facts, fees, dates or names; if something important is unclear, ask one question first; never ask for or repeat passport numbers, SSNs, ITINs or bank details.',
     '- Keep the whole file under 40 lines.',
     '',
@@ -82,7 +82,8 @@ function parseDraft(answer, job = '') {
   if (!body || body.length < 20) return null;
   let description = (fm.description || '').trim();
   if (!description) description = firstSentence(job) || 'A bot made with Fruvvo.';
-  return { description: description.slice(0, 300), body };
+  const connectors = cleanConnectors(fm.connectors);
+  return { description: description.slice(0, 300), body, connectors };
 }
 
 function firstSentence(s) {
@@ -120,8 +121,16 @@ function yamlString(s) {
   return '"' + String(s).replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\r?\n/g, ' ') + '"';
 }
 
-function buildSkillFile({ slug, description, body }) {
-  return `---\nname: ${slug}\ndescription: ${yamlString(String(description).trim())}\n---\n\n${String(body).trim()}\n`;
+// "Slack, HubSpot, Google Sheets (append_values)": app names, with any
+// change-tools in brackets. Anything else is dropped.
+function cleanConnectors(value) {
+  return String(value || '').replace(/[\r\n]+/g, ' ').replace(/[^A-Za-z0-9 ,()_.&'-]/g, '').replace(/\s+/g, ' ').trim().slice(0, 200);
+}
+
+function buildSkillFile({ slug, description, body, connectors = '' }) {
+  const apps = cleanConnectors(connectors);
+  const extra = apps ? `connectors: ${apps}\n` : '';
+  return `---\nname: ${slug}\ndescription: ${yamlString(String(description).trim())}\n${extra}---\n\n${String(body).trim()}\n`;
 }
 
 // Folder names come from the panel, so only accept a plain folder name inside the skills folder.
@@ -132,11 +141,11 @@ function botPath(folder, dir = skillsDir()) {
   return path.join(dir, folder);
 }
 
-function createBot({ slug, description, body }, dir = skillsDir()) {
+function createBot({ slug, description, body, connectors = '' }, dir = skillsDir()) {
   const folder = botPath(slug, dir);
   if (fs.existsSync(folder)) throw new Error(`You already have a bot called ${displayName(slug)}.`);
   fs.mkdirSync(folder, { recursive: true });
-  fs.writeFileSync(path.join(folder, 'SKILL.md'), buildSkillFile({ slug, description, body }));
+  fs.writeFileSync(path.join(folder, 'SKILL.md'), buildSkillFile({ slug, description, body, connectors }));
   return { folder: slug, command: slug };
 }
 
@@ -160,7 +169,121 @@ function saveRecipe(folder, text, dir = skillsDir()) {
   return { folder, command: fm.name ? fm.name.trim() : folder };
 }
 
+// ---------- adding bots from a folder ----------
+// Someone shared a bot with you, or you have a folder of bots. Each bot is a
+// folder with a SKILL.md in it. You can pick the bot's own folder, or a folder
+// that holds several bot folders.
+
+const MAX_IMPORT_FILES = 50;
+const MAX_IMPORT_BYTES = 5 * 1024 * 1024;
+
+function isDir(p) { try { return fs.statSync(p).isDirectory(); } catch { return false; } }
+function isFileAt(p) { try { return fs.statSync(p).isFile(); } catch { return false; } }
+
+function findBotFolders(picked) {
+  const found = [];
+  for (const p of Array.isArray(picked) ? picked : []) {
+    if (typeof p !== 'string' || !isDir(p)) continue;
+    if (isFileAt(path.join(p, 'SKILL.md'))) { found.push(p); continue; }
+    let names = [];
+    try { names = fs.readdirSync(p); } catch { names = []; }
+    for (const n of names) {
+      if (n.startsWith('.')) continue;
+      const sub = path.join(p, n);
+      if (isDir(sub) && isFileAt(path.join(sub, 'SKILL.md'))) found.push(sub);
+    }
+  }
+  return found;
+}
+
+// Shared bots never bring permissions with them. A recipe's allowed-tools line
+// would let it run tools without asking, so it's taken out; you choose what
+// each bot may use in Fruvvo's Connections instead.
+function stripAllowedTools(text) {
+  const t = String(text);
+  const m = t.match(/^(\uFEFF?---[ \t]*\r?\n)([\s\S]*?)(\r?\n---[ \t]*(?:\r?\n|$))/);
+  if (!m) return { text: t, stripped: false };
+  const lines = m[2].split(/\r?\n/);
+  const kept = [];
+  let stripped = false;
+  for (let i = 0; i < lines.length; i++) {
+    if (/^allowed-tools\s*:/i.test(lines[i])) {
+      stripped = true;
+      while (i + 1 < lines.length && /^\s+\S/.test(lines[i + 1])) i++;
+      continue;
+    }
+    kept.push(lines[i]);
+  }
+  return { text: m[1] + kept.join('\n') + m[3] + t.slice(m[0].length), stripped };
+}
+
+// Sets name: in the header only (never a "name:" line further down).
+function setHeaderName(text, slug) {
+  const m = String(text).match(/^(\uFEFF?---[ \t]*\r?\n)([\s\S]*?)(\r?\n---[ \t]*(?:\r?\n|$))/);
+  if (!m) return text;
+  const head = /^name\s*:.*$/m.test(m[2]) ? m[2].replace(/^name\s*:.*$/m, `name: ${slug}`) : `name: ${slug}\n${m[2]}`;
+  return m[1] + head + m[3] + String(text).slice(m[0].length);
+}
+
+function copyBotFolder(src, dest) {
+  let count = 0;
+  let bytes = 0;
+  const walk = (s, d) => {
+    fs.mkdirSync(d, { recursive: true });
+    for (const ent of fs.readdirSync(s, { withFileTypes: true })) {
+      if (ent.name.startsWith('.')) continue;
+      const from = path.join(s, ent.name);
+      const to = path.join(d, ent.name);
+      if (ent.isDirectory()) { walk(from, to); continue; }
+      if (!ent.isFile()) continue; // no links or devices
+      const size = fs.statSync(from).size;
+      count++;
+      bytes += size;
+      if (count > MAX_IMPORT_FILES || bytes > MAX_IMPORT_BYTES) throw new Error('is too big to be a bot (over 50 files or 5 MB)');
+      fs.copyFileSync(from, to);
+    }
+  };
+  walk(src, dest);
+}
+
+function importBots(picked, dir = skillsDir()) {
+  const added = [];
+  const skipped = [];
+  const notes = [];
+  const folders = findBotFolders(picked);
+  if (!folders.length) return { added, skipped: [{ name: 'That folder', why: 'has no bots in it (a bot is a folder with a SKILL.md file)' }], notes };
+  fs.mkdirSync(dir, { recursive: true });
+  for (const src of folders) {
+    const label = path.basename(src);
+    let text;
+    try { text = fs.readFileSync(path.join(src, 'SKILL.md'), 'utf8'); } catch { skipped.push({ name: label, why: "couldn't be read" }); continue; }
+    const fm = parseFrontmatter(text);
+    const slug = slugify(fm.name || label);
+    if (!slug || slug.length < 2) { skipped.push({ name: label, why: 'has no usable name' }); continue; }
+    if (!fm.description) { skipped.push({ name: displayName(slug), why: 'has no description in its header' }); continue; }
+    if (RESERVED.has(slug)) { skipped.push({ name: displayName(slug), why: `uses /${slug}, which Claude Code keeps for itself` }); continue; }
+    const dest = path.join(dir, slug);
+    if (fs.existsSync(dest)) { skipped.push({ name: displayName(slug), why: 'is already one of your bots' }); continue; }
+    try {
+      copyBotFolder(src, dest);
+      const file = path.join(dest, 'SKILL.md');
+      let fixed = fs.readFileSync(file, 'utf8');
+      // The folder name and the name in the header must match for /name to work.
+      if ((fm.name || '').trim() !== slug) fixed = setHeaderName(fixed, slug);
+      const s = stripAllowedTools(fixed);
+      if (s.stripped) notes.push(`${displayName(slug)}: its recipe pre-approved some tools. That line was taken out; choose what it may use in Connections.`);
+      fs.writeFileSync(file, s.text);
+      added.push({ name: displayName(slug), folder: slug });
+    } catch (e) {
+      try { fs.rmSync(dest, { recursive: true, force: true }); } catch { /* nothing to undo */ }
+      skipped.push({ name: displayName(slug), why: e.message || "couldn't be copied" });
+    }
+  }
+  return { added, skipped, notes };
+}
+
 module.exports = {
   RESERVED, slugify, displayName, checkName, draftPrompt, parseDraft, simpleRecipe, buildSkillFile,
-  botPath, createBot, readRecipe, saveRecipe, firstSentence,
+  botPath, createBot, readRecipe, saveRecipe, firstSentence, cleanConnectors, importBots,
+  stripAllowedTools, findBotFolders,
 };

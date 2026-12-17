@@ -7,7 +7,8 @@ const path = require('path');
 const { listSkills, skillsDir } = require('./src/skills');
 const claude = require('./src/claude');
 const recipes = require('./src/recipes');
-const { workDir, firstRunSetup, importFiles } = require('./src/workdir');
+const { workDir, firstRunSetup, importFiles, readTeams, chooseTeam } = require('./src/workdir');
+const connectors = require('./src/connectors');
 const { openSignIn } = require('./src/signin');
 const { trayRepresentations } = require('./src/icon');
 const { panelPosition } = require('./src/position');
@@ -19,6 +20,9 @@ const isWin = process.platform === 'win32';
 const WORK_DIR = workDir(); // Bots work in your Fruvvo folder.
 const PANEL = { width: 360, height: 560 };
 const KEEP_OPEN = process.env.FRUVVO_KEEP_OPEN === '1'; // For testing: don't hide on blur.
+const CONNECTORS_PAGE = 'https://claude.ai/customize/connectors';
+// Which connector tools each bot may use. Kept on this computer only.
+const connDir = () => app.getPath('userData');
 
 let tray = null;
 let win = null;
@@ -184,7 +188,7 @@ function registerIpc() {
       dir: result.dir,
       missing: result.missing,
       error: result.error,
-      bots: result.bots,
+      bots: result.bots.map((b) => ({ ...b, allowedCount: connectors.getAllowed(connDir(), b.folder).length })),
       workDir: WORK_DIR,
       setup: setupResult,
       platform: process.platform,
@@ -212,8 +216,8 @@ function registerIpc() {
       return { isError: true, text: 'That message is very long. Attach it as a file with the paperclip and ask the bot to read it.' };
     }
     // Only run skills that really exist in your skills folder.
-    const known = listSkills().bots.some((b) => b.command === command);
-    if (!known) {
+    const bot = listSkills().bots.find((b) => b.command === command);
+    if (!bot) {
       return { isError: true, text: `I can't find a bot called ${command} any more. Go back and click refresh.` };
     }
     return claude.run({
@@ -221,6 +225,7 @@ function registerIpc() {
       command,
       message,
       sessionId: typeof sessionId === 'string' && sessionId ? sessionId : null,
+      allowedTools: connectors.getAllowed(connDir(), bot.folder),
       cwd: WORK_DIR,
     });
   }));
@@ -255,12 +260,12 @@ function registerIpc() {
     return { ok: true, slug: check.slug, ...recipes.simpleRecipe(check.slug, job) };
   }));
 
-  ipcMain.handle('bot:create', guarded(({ slug, description, body }) => {
+  ipcMain.handle('bot:create', guarded(({ slug, description, body, connectors: apps }) => {
     const existing = listSkills().bots.flatMap((b) => [b.command, b.folder]);
     const check = recipes.checkName(slug, existing);
     if (!check.ok) return { ok: false, error: check.error };
     if (typeof body !== 'string' || !body.trim()) return { ok: false, error: 'The recipe is empty.' };
-    const made = recipes.createBot({ slug: check.slug, description: String(description || ''), body });
+    const made = recipes.createBot({ slug: check.slug, description: String(description || ''), body, connectors: apps || '' });
     return { ok: true, ...made };
   }));
 
@@ -271,8 +276,68 @@ function registerIpc() {
   ipcMain.handle('bot:remove', guarded(async (folder) => {
     const p = recipes.botPath(folder);
     await shell.trashItem(p);
+    connectors.forget(connDir(), folder);
     return { ok: true };
   }));
+
+  // Example bots for a team: on first start, or later from New bot.
+  ipcMain.handle('teams:list', guarded(() => {
+    const { teams } = readTeams();
+    return { ok: true, teams: teams.map((t) => ({ id: t.id, label: t.label, bots: t.bots })) };
+  }));
+
+  ipcMain.handle('teams:choose', guarded((teamId) => {
+    const r = chooseTeam(typeof teamId === 'string' ? teamId : '');
+    if (setupResult) setupResult.needsTeam = false;
+    return { ok: true, ...r };
+  }));
+
+  // Add bots someone shared with you: pick a bot's folder, or a folder of bots.
+  ipcMain.handle('bots:import', guarded(async () => {
+    dialogOpen = true;
+    try {
+      const r = await dialog.showOpenDialog(win, {
+        title: 'Add bots from a folder',
+        buttonLabel: 'Add bots',
+        message: "Pick a bot's folder (it has a SKILL.md file in it), or a folder of bots.",
+        properties: ['openDirectory', 'multiSelections'],
+      });
+      if (r.canceled || !r.filePaths.length) return { ok: true, canceled: true, added: [], skipped: [], notes: [] };
+      return { ok: true, ...recipes.importBots(r.filePaths) };
+    } finally {
+      dialogOpen = false;
+      if (win && !win.isVisible()) showPanel();
+    }
+  }));
+
+  // Connections: which of your connectors (Slack, HubSpot...) a bot may use.
+  ipcMain.handle('conn:load', guarded(async ({ folder, refresh } = {}) => {
+    recipes.botPath(folder); // checks the folder name
+    const bot = listSkills().bots.find((b) => b.folder === folder);
+    if (!bot) return { ok: false, error: "I can't find that bot any more." };
+    const allowed = connectors.getAllowed(connDir(), folder);
+    const found = await connectors.discover({
+      bin: await claude.findClaude(), env: claude.childEnv(), cwd: WORK_DIR, refresh: !!refresh,
+    });
+    const servers = found.ok ? found.servers : [];
+    const needs = connectors.parseNeeds(bot.connectors).map((n) => {
+      const s = connectors.matchNeed(n, servers);
+      return { name: n.name, writes: n.writes, server: s ? s.name : null, ticks: s ? connectors.defaultTicks(s, n) : [] };
+    });
+    return { ok: true, found: found.ok, code: found.code || null, error: found.error || null, servers, allowed, needs };
+  }));
+
+  ipcMain.handle('conn:set', guarded(({ folder, tools } = {}) => {
+    recipes.botPath(folder);
+    return { ok: true, allowed: connectors.setAllowed(connDir(), folder, tools) };
+  }));
+
+  ipcMain.handle('conn:add', guarded(({ folder, tools } = {}) => {
+    recipes.botPath(folder);
+    return { ok: true, allowed: connectors.addAllowed(connDir(), folder, tools) };
+  }));
+
+  ipcMain.handle('app:open-connectors-page', guarded(() => shell.openExternal(CONNECTORS_PAGE)));
 
   // Attaching files: copy them into your Fruvvo folder so bots can read them.
   ipcMain.handle('files:import', guarded((paths) => ({ ok: true, ...importFiles(paths, WORK_DIR) })));

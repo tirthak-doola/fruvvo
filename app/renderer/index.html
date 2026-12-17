@@ -18,6 +18,7 @@
       </button>
     </header>
     <div class="banner" id="banner" hidden></div>
+    <div class="picker" id="picker" hidden></div>
     <div class="grid" id="grid"></div>
     <footer class="foot">
       <span id="count"></span>
@@ -36,6 +37,9 @@
       </button>
       <span class="face" id="chat-face"></span>
       <div class="who"><b id="chat-name"></b><span id="chat-desc"></span></div>
+      <button class="icon" id="conn-bot" type="button" title="Connections" aria-label="Choose which apps this bot may use">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3v4M15 3v4M6.5 7h11v3.5a5.5 5.5 0 0 1-11 0zM12 16v5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </button>
       <button class="icon" id="edit-bot" type="button" title="Edit recipe" aria-label="Edit this bot's recipe">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/></svg>
       </button>
@@ -75,6 +79,14 @@
       </label>
       <p class="hint">Say what you'll give it, what it should do, and what it should give back.</p>
       <div class="ideas" id="ideas"><span class="lab">Need an idea?</span></div>
+      <div class="more" id="build-more">
+        <span class="lab">Or add bots another way</span>
+        <div class="links">
+          <button class="chip" id="add-examples" type="button">Example bots for a team</button>
+          <button class="chip" id="import-bots" type="button">From a folder</button>
+        </div>
+        <div class="ideas" id="build-teams" hidden></div>
+      </div>
     </div>
     <div class="form" id="build-review" hidden>
       <label class="field">
@@ -87,11 +99,33 @@
         <textarea id="bot-body" class="mono" spellcheck="false"></textarea>
       </label>
       <p class="hint">Plain-English instructions. Change anything you like, then save.</p>
+      <p class="hint works" id="bot-apps" hidden></p>
     </div>
     <div class="status" id="build-status" hidden></div>
     <footer class="actions">
       <button class="btn ghost" id="build-alt" type="button" hidden>Start over</button>
       <button class="btn primary" id="build-go" type="button">Write my bot</button>
+    </footer>
+  </section>
+
+  <!-- Which apps a bot may use -->
+  <section class="view" id="conn-view" aria-label="Connections" hidden>
+    <header class="bar">
+      <button class="icon" id="conn-back" type="button" title="Back to chat" aria-label="Back to chat without saving">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </button>
+      <span class="face" id="conn-face"></span>
+      <div class="who"><b id="conn-title">Connections</b><span id="conn-sub">Tick what this bot may use</span></div>
+      <button class="icon" id="conn-refresh" type="button" title="Look again" aria-label="Look for connectors again">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.34-5.66" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><path d="M20 4v5h-5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </button>
+    </header>
+    <div class="form" id="conn-body"></div>
+    <div class="status" id="conn-status" hidden></div>
+    <footer class="actions">
+      <span class="hint" id="conn-count"></span>
+      <span class="spacer"></span>
+      <button class="btn primary" id="conn-save" type="button">Save</button>
     </footer>
   </section>
 

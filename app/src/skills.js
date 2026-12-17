@@ -34,7 +34,14 @@ function parseFrontmatter(text) {
     if (!kv) continue;
     const key = kv[1];
     let val = kv[2].trim();
-    if (/^[>|][+-]?$/.test(val)) {
+    if (val === '' && i + 1 < lines.length && /^\s*-\s+\S/.test(lines[i + 1])) {
+      const items = [];
+      while (i + 1 < lines.length && /^\s*-\s+\S/.test(lines[i + 1])) {
+        i++;
+        items.push(unquote(lines[i].replace(/^\s*-\s+/, '').trim()));
+      }
+      val = items.join(', ');
+    } else if (/^[>|][+-]?$/.test(val)) {
       const folded = val[0] === '>';
       const parts = [];
       while (i + 1 < lines.length && (/^\s+\S/.test(lines[i + 1]) || lines[i + 1].trim() === '')) {
@@ -77,7 +84,10 @@ function listSkills(dir = skillsDir()) {
     if (String(fm['user-invocable']).toLowerCase() === 'false') continue;
     const name = (fm.name || ent.name).trim();
     if (!name) continue;
-    bots.push({ name, command: name, folder: ent.name, description: (fm.description || '').trim() });
+    bots.push({
+      name, command: name, folder: ent.name, description: (fm.description || '').trim(),
+      connectors: (fm.connectors || '').trim(),
+    });
   }
   bots.sort((a, b) => a.name.localeCompare(b.name));
   return { dir, bots, missing: false, error: null };
