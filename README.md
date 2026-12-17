@@ -52,7 +52,9 @@ The first time Fruvvo opens, it adds Tally and some made-up practice files, then
 
 You can add another team's bots later from **New bot**, under "Or add bots another way". Fruvvo never replaces a bot you already have.
 
-To add a bot someone shared with you, click **New bot**, then **From a folder**, and pick the bot's folder (the one with a SKILL.md in it) or a folder of bots.
+To share a bot, open it and click the share button (the arrow out of a box) at the top. Fruvvo saves it as one `.skill` file in your Fruvvo folder, under **Shared bots**, and shows you the file. Send it on Slack or by email. It holds the recipe and any files in the bot's folder, never your Connections choices. A `.skill` file is the same format claude.ai uses for skills.
+
+To add a bot someone shared with you, click **New bot**, then **From a shared file** and pick the `.skill` (or `.zip`) file, or **From a folder** and pick the bot's folder (the one with a SKILL.md in it) or a folder of bots.
 
 ## What a bot can do
 
@@ -66,11 +68,11 @@ Claude Code can use the apps you've connected on claude.ai, such as Slack, HubSp
 2. Fruvvo lists your connected apps first; apps that aren't connected are folded underneath. Type in the search box to find an app or a tool by name. Switch an app on and the bot may use its tools that look things up. Tools that change things (send, post, edit, delete) stay off unless you tick them under **Choose tools**.
 3. Click **Save**.
 
-If a bot tries a tool it isn't allowed to use, Fruvvo shows **Allow and try again** under its reply.
+If a bot wants an app tool you haven't ticked, Fruvvo asks you in the bot's chat: **Allow** (this once), **Always allow** (ticks it for that bot) or **Don't allow**. If your organization has set a tool to need approval every time, Fruvvo asks every time and there is no Always allow. If the panel is closed, you get a notification.
 
 A recipe can say which apps it works with, with a `connectors:` line in its header, for example `connectors: Slack, HubSpot, Google Sheets (append_values)`. Words in brackets are tools that change things the bot asks for. Fruvvo ticks those for you the first time you open Connections, and nothing is allowed until you click Save.
 
-What you allow is kept on your computer, in Fruvvo's own settings, not in the bot's recipe. Sharing a bot shares the recipe, never your permissions. Bots you add from a folder have any `allowed-tools` line taken out of their recipe for the same reason.
+What you allow is kept on your computer, in Fruvvo's own settings, not in the bot's recipe. Sharing a bot shares the recipe, never your permissions. Bots you add from a file or a folder have any `allowed-tools` line taken out of their recipe for the same reason.
 
 No connectors listed? Connect apps at [claude.ai/customize/connectors](https://claude.ai/customize/connectors), then click refresh in Connections.
 
@@ -99,7 +101,7 @@ npm install
 npx electron .
 ```
 
-How a bot runs: Fruvvo starts `claude -p "/<bot> <your message>" --output-format json --permission-mode acceptEdits` in your Fruvvo folder, adds `--allowedTools` with the connector tools you allowed for that bot, shows the `result`, and keeps the `session_id` so follow-ups use `--resume`. Tools the bot was refused come back in `permission_denials`, which is what the Allow and try again card reads. New-bot recipes are written by `claude -p` with no tools at all.
+How a bot runs: Fruvvo starts `claude -p --input-format stream-json --output-format stream-json --verbose --permission-prompt-tool stdio --permission-mode acceptEdits` in your Fruvvo folder, adds `--allowedTools` with the connector tools you allowed for that bot, and writes your message (`/<bot> <your message>` to start, then follow-ups with `--resume <session_id>`) on stdin. Anything that would need a person's yes reaches Fruvvo as a `can_use_tool` control request: connector tools are shown to you as an approval card, and everything else (running programs, the web, files outside the Fruvvo folder) is refused. Claude Code sends these requests even for tools an organization has set to "ask", which allow rules can't skip. Fruvvo shows the `result` message and keeps its `session_id`. New-bot recipes are written by `claude -p` with no tools at all.
 
 How Connections finds your connectors: Fruvvo starts `claude -p --input-format stream-json --output-format stream-json --verbose` and, without sending Claude a message (so no usage), sends an `initialize` control request (which says which account Claude Code is signed in to) and then an `mcp_status` request every 0.8 seconds. Claude Code fetches claude.ai connectors over the network after it starts and connects to each one after that, so Fruvvo keeps asking until the claude.ai connectors have arrived and none is still connecting (up to about 20 seconds). An older Claude Code that doesn't answer control requests is read from its first `system`/`init` message instead, and stopped before it asks Claude anything. Allowed tools are stored per bot in `connections.json` in Fruvvo's app data folder.
 

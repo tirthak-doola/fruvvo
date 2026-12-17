@@ -22,6 +22,8 @@ contextBridge.exposeInMainWorld('fruvvo', {
   listTeams: () => ipcRenderer.invoke('teams:list'),
   chooseTeam: (teamId) => ipcRenderer.invoke('teams:choose', teamId),
   importBots: () => ipcRenderer.invoke('bots:import'),
+  importBotFile: () => ipcRenderer.invoke('bots:import-file'),
+  shareBot: (folder) => ipcRenderer.invoke('bot:share', folder),
   loadConnections: (payload) => ipcRenderer.invoke('conn:load', payload),
   setConnections: (payload) => ipcRenderer.invoke('conn:set', payload),
   addConnections: (payload) => ipcRenderer.invoke('conn:add', payload),
@@ -29,4 +31,7 @@ contextBridge.exposeInMainWorld('fruvvo', {
   hide: () => ipcRenderer.send('app:hide'),
   quit: () => ipcRenderer.send('app:quit'),
   onShown: (cb) => ipcRenderer.on('panel:shown', () => cb()),
+  onPermission: (cb) => ipcRenderer.on('bot:permission', (_e, info) => cb(info)),
+  onPermissionDone: (cb) => ipcRenderer.on('bot:permission-done', (_e, id) => cb(id)),
+  answerPermission: (id, answer) => ipcRenderer.invoke('bot:permission-answer', { id, answer }),
 });

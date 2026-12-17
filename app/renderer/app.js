@@ -221,11 +221,18 @@
     } else if (info.error) {
       msg.append(el('b', null, "Couldn't read your bots. "), document.createTextNode(info.error));
       b.append(msg);
+    } else if (waitingAsk()) {
+      const w = waitingAsk();
+      b.className = 'banner info';
+      msg.append(el('b', null, `${displayName(w.bot.name)} needs your OK. `), document.createTextNode('It wants to use an app.'));
+      b.append(msg, button('btn primary', 'Open chat', () => openChat(w.bot)));
     } else if (state.flash) {
       b.className = 'banner info';
       if (state.flash.title) msg.append(el('b', null, state.flash.title));
       msg.append(document.createTextNode(state.flash.text));
-      b.append(msg, button('btn', 'OK', () => { state.flash = null; renderBanner(); }));
+      if (state.flash.action) b.append(msg, button('btn primary', state.flash.action.label, () => { const f = state.flash.action.fn; state.flash = null; renderBanner(); f(); }));
+      else b.append(msg);
+      b.append(button('btn', 'OK', () => { state.flash = null; renderBanner(); }));
     } else if (info.setup && info.setup.addedBots && info.setup.addedBots.length && !info.setup.needsTeam &&
       !state.teamDone && !state.welcomed) {
       b.className = 'banner info';
@@ -261,7 +268,7 @@
   // ---------- grid ----------
   function chatFor(bot) {
     if (!state.chats.has(bot.command)) {
-      state.chats.set(bot.command, { sessionId: null, messages: [], busy: false, requestId: null, startedAt: 0 });
+      state.chats.set(bot.command, { sessionId: null, messages: [], busy: false, requestId: null, startedAt: 0, asks: [] });
     }
     return state.chats.get(bot.command);
   }
@@ -403,6 +410,63 @@
     return `${app}: ${m[2].replace(/_+/g, ' ')}`;
   }
 
+  // A bot wants an app tool that needs your yes. Shown in its chat while it waits.
+  function askCard(a, bot, chat) {
+    const m = String(a.tool).match(/^mcp__(.+?)__(.+)$/);
+    const app = m ? m[1].replace(/^claude_ai_/, '').replace(/_+/g, ' ').trim() : a.tool;
+    const what = m ? m[2].replace(/_+/g, ' ') : '';
+    const d = el('div', 'bub bot ask');
+    d.style.setProperty('--c', colorFor(bot.name));
+    d.append(el('p', 'ask-h', `${displayName(bot.name)} wants to use ${app}`));
+    if (what) d.append(el('p', 'ask-tool', what));
+    if (a.kind === 'write') d.append(el('p', 'ask-warn', `This can change things in ${app}.`));
+    if (a.everyTime) d.append(el('p', 'ask-note', 'Your organization asks you to approve each use of this tool.'));
+    const row = el('div', 'actions-row');
+    const answer = (how) => {
+      for (const b of row.querySelectorAll('button')) b.disabled = true;
+      chat.asks = (chat.asks || []).filter((x) => x.id !== a.id);
+      if (how === 'always') bot.allowedCount = (bot.allowedCount || 0) + 1;
+      api.answerPermission(a.id, how);
+      if (state.bot === bot && state.view === 'chat') renderMessages();
+    };
+    row.append(button('btn primary', 'Allow', () => answer('once')));
+    if (!a.everyTime) row.append(button('btn', 'Always allow', () => answer('always')));
+    row.append(button('btn', "Don't allow", () => answer('deny')));
+    d.append(row);
+    return d;
+  }
+
+  function onAsk(a) {
+    const chat = a && state.chats.get(a.bot);
+    if (!chat || chat.requestId !== a.requestId) { if (a && a.id) api.answerPermission(a.id, 'deny'); return; }
+    chat.asks = [...(chat.asks || []), a];
+    const bot = state.bots.find((b) => b.command === a.bot);
+    if (state.view === 'chat' && state.bot && state.bot.command === a.bot) renderMessages();
+    else if (bot) renderBanner();
+  }
+
+  // A bot (not the one on screen) waiting for your yes.
+  function waitingAsk() {
+    for (const [command, chat] of state.chats) {
+      if (!chat.busy || !(chat.asks || []).length) continue;
+      if (state.view === 'chat' && state.bot && state.bot.command === command) continue;
+      const bot = state.bots.find((b) => b.command === command);
+      if (bot) return { bot };
+    }
+    return null;
+  }
+
+  function onAskDone(id) {
+    let changed = false;
+    for (const chat of state.chats.values()) {
+      const before = (chat.asks || []).length;
+      chat.asks = (chat.asks || []).filter((x) => x.id !== id);
+      if (chat.asks.length !== before) changed = true;
+    }
+    if (changed) renderBanner();
+    if (changed && state.view === 'chat') renderMessages();
+  }
+
   function describeBlocked(tools) {
     const out = new Set();
     for (const t of tools) {
@@ -465,6 +529,7 @@
       box.append(hello);
     }
     for (const m of chat.messages) box.append(bubble(m, color));
+    if (chat.busy) for (const a of chat.asks || []) box.append(askCard(a, bot, chat));
     if (chat.busy) box.append(thinkingBubble(bot, chat));
     if (atBottom || chat.busy || chat.justAnswered) box.scrollTop = box.scrollHeight;
     chat.justAnswered = false;
@@ -729,9 +794,9 @@
     backToGrid();
   }
 
-  async function importBots() {
+  async function importBots(fromFile) {
     let r;
-    try { r = await api.importBots(); } catch (e) { r = { ok: false, error: String(e && e.message ? e.message : e) }; }
+    try { r = await (fromFile === true ? api.importBotFile() : api.importBots()); } catch (e) { r = { ok: false, error: String(e && e.message ? e.message : e) }; }
     if (!r || r.canceled) return;
     if (r.ok === false) { setStatus('build-status', 'err', r.error || "Couldn't add the bots."); return; }
     const parts = [];
@@ -741,6 +806,20 @@
     state.flash = { title: r.added && r.added.length ? 'Added: ' : '', text: parts.join(' ') };
     await loadBots(false);
     backToGrid();
+  }
+
+  // Save the bot as one file to send to a teammate.
+  async function shareBot() {
+    const bot = state.bot;
+    if (!bot) return;
+    const chat = chatFor(bot);
+    let r;
+    try { r = await api.shareBot(bot.folder); } catch (e) { r = { ok: false, error: String(e && e.message ? e.message : e) }; }
+    chat.messages.push(r && r.ok
+      ? { role: 'bot', note: true, text: `Saved ${r.name} in your Fruvvo folder, under Shared bots. Send it to a teammate on Slack or by email. They add it in Fruvvo with New bot, then From a shared file. Your Connections choices aren't in it, so they pick their own.` }
+      : { role: 'bot', note: true, error: true, text: (r && r.error) || "Couldn't save the bot to share." });
+    chat.justAnswered = true;
+    if (state.view === 'chat' && state.bot === bot) renderMessages();
   }
 
   // ---------- connections: which apps a bot may use ----------
@@ -1105,7 +1184,9 @@
     renderConnections();
   });
   $('add-examples').addEventListener('click', showBuildTeams);
-  $('import-bots').addEventListener('click', importBots);
+  $('import-bots').addEventListener('click', () => importBots(false));
+  $('import-file').addEventListener('click', () => importBots(true));
+  $('share-bot').addEventListener('click', shareBot);
   $('new-chat').addEventListener('click', () => {
     const chat = state.bot && chatFor(state.bot);
     if (!chat || chat.busy) return;
@@ -1156,6 +1237,8 @@
     else if (state.view === 'build') { if (state.build.requestId) api.stop(state.build.requestId); backToGrid(); }
     else api.hide();
   });
+  api.onPermission(onAsk);
+  api.onPermissionDone(onAskDone);
   api.onShown(() => {
     if (state.view === 'grid') {
       loadBots(false);

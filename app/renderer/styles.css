@@ -274,6 +274,13 @@ input.switch:checked { background: var(--yellow); border-color: var(--yellow); }
 input.switch:checked::after { transform: translateX(13px); background: var(--ink); }
 input.switch:disabled { opacity: .4; cursor: default; }
 
+.bub.ask { border: 1px solid #5a4a14; background: #221d0e; }
+.bub.ask p { margin: 0; }
+.bub.ask .ask-h { font-weight: 700; color: var(--text); }
+.bub.ask .ask-tool { margin-top: 2px; color: #f3e3a6; }
+.bub.ask .ask-warn { margin-top: 6px; font-size: 12px; color: #ffb4b4; }
+.bub.ask .ask-note { margin-top: 6px; font-size: 12px; color: var(--muted); }
+.bub.ask .actions-row { display: flex; flex-wrap: wrap; gap: 6px; }
 .denied { margin-top: 8px; padding: 8px 9px; border-radius: 9px; background: #2b2412; border: 1px solid #5a4a14; color: #f3e3a6; font-size: 12px; }
 .denied p { margin: 0; }
 .denied .actions-row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 7px; }

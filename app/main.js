@@ -2,13 +2,16 @@
 // Fruvvo: your Claude Code skills as little bots in the menu bar (Mac)
 // or the system tray (Windows).
 
-const { app, BrowserWindow, Tray, Menu, ipcMain, nativeImage, screen, shell, dialog } = require('electron');
+const { app, BrowserWindow, Tray, Menu, ipcMain, nativeImage, screen, shell, dialog, Notification } = require('electron');
+const crypto = require('crypto');
 const path = require('path');
 const { listSkills, skillsDir } = require('./src/skills');
 const claude = require('./src/claude');
 const recipes = require('./src/recipes');
 const { workDir, firstRunSetup, importFiles, readTeams, chooseTeam } = require('./src/workdir');
 const connectors = require('./src/connectors');
+const share = require('./src/share');
+const fs = require('fs');
 const { openSignIn } = require('./src/signin');
 const { trayRepresentations } = require('./src/icon');
 const { panelPosition } = require('./src/position');
@@ -137,6 +140,58 @@ function createWindow() {
   });
 }
 
+// ---------- asking you before a bot uses an app ----------
+// Claude Code asks Fruvvo when a bot wants a tool that needs a yes. Programs,
+// the web and files outside the Fruvvo folder are always refused. A connector
+// tool is shown to you in the bot's chat, to allow or not.
+const ASK_WAIT_MS = 5 * 60 * 1000;
+const pendingAsks = new Map(); // id -> { settle, timer }
+const SAFE_NO = 'Fruvvo bots can only use the apps you allow and change files in the Fruvvo folder. ' +
+  "They can't run programs, browse the web or change files anywhere else.";
+
+function askPermission(ask, { requestId, bot }) {
+  const tool = String(ask.tool || '');
+  if (!/^mcp__[A-Za-z0-9_-]+__[A-Za-z0-9_-]+$/.test(tool) || !win || win.isDestroyed()) {
+    return Promise.resolve({ behavior: 'deny', message: SAFE_NO });
+  }
+  const allowed = connectors.getAllowed(connDir(), bot.folder).includes(tool);
+  const id = 'ask-' + crypto.randomBytes(6).toString('hex');
+  const short = tool.replace(/^mcp__[A-Za-z0-9_-]+?__/, '');
+  const info = {
+    id, requestId, bot: bot.command, botName: bot.name, tool,
+    kind: connectors.classify(short),
+    // Already ticked, but Claude Code still asks: your organization wants a yes every time.
+    everyTime: allowed || /organi[sz]ation/i.test(ask.reason || ''),
+    reason: String(ask.reason || '').slice(0, 200),
+  };
+  return new Promise((resolve) => {
+    const settle = (answer) => {
+      const p = pendingAsks.get(id);
+      if (!p) return;
+      clearTimeout(p.timer);
+      pendingAsks.delete(id);
+      try { if (!win.isDestroyed()) win.webContents.send('bot:permission-done', id); } catch { /* window gone */ }
+      if (answer === 'always' && !info.everyTime) connectors.addAllowed(connDir(), bot.folder, [tool]);
+      if (answer === 'once' || answer === 'always') resolve({ behavior: 'allow' });
+      else if (answer === 'deny') resolve({ behavior: 'deny', byPerson: true, message: 'The person chose not to allow this tool. Carry on without it and say what you could not do.' });
+      else resolve({ behavior: 'deny', message: 'Nobody answered in time, so this tool was not used. Say what you could not do.' });
+    };
+    const timer = setTimeout(() => settle('timeout'), ASK_WAIT_MS);
+    pendingAsks.set(id, { settle, timer });
+    win.webContents.send('bot:permission', info);
+    if (!win.isVisible() && Notification.isSupported()) {
+      const n = new Notification({ title: `${info.botName} needs your OK`, body: 'Click to allow or decline an app it wants to use.', silent: false });
+      n.on('click', () => showPanel());
+      n.show();
+    }
+  });
+}
+
+function endAsk(id, why) {
+  const p = pendingAsks.get(id);
+  if (p) p.settle(why);
+}
+
 function togglePanel() {
   if (win.isVisible()) {
     win.hide();
@@ -220,14 +275,24 @@ function registerIpc() {
     if (!bot) {
       return { isError: true, text: `I can't find a bot called ${command} any more. Go back and click refresh.` };
     }
+    const rid = typeof requestId === 'string' ? requestId : null;
     return claude.run({
-      requestId: typeof requestId === 'string' ? requestId : null,
+      requestId: rid,
       command,
       message,
       sessionId: typeof sessionId === 'string' && sessionId ? sessionId : null,
       allowedTools: connectors.getAllowed(connDir(), bot.folder),
       cwd: WORK_DIR,
+      onPermission: (ask) => askPermission(ask, { requestId: rid, bot }),
+      onPermissionDone: (id) => endAsk(id, 'gone'),
     });
+  }));
+
+  ipcMain.handle('bot:permission-answer', guarded(({ id, answer } = {}) => {
+    const p = typeof id === 'string' && pendingAsks.get(id);
+    if (!p || !['once', 'always', 'deny'].includes(answer)) return { ok: false };
+    p.settle(answer);
+    return { ok: true };
   }));
 
   ipcMain.handle('bot:stop', guarded((requestId) => claude.stop(requestId)));
@@ -308,6 +373,52 @@ function registerIpc() {
       dialogOpen = false;
       if (win && !win.isVisible()) showPanel();
     }
+  }));
+
+  // Share a bot: save it as one .skill file in the Fruvvo folder and show it, ready to
+  // send on Slack or by email. Your Connections choices are never in it.
+  ipcMain.handle('bot:share', guarded((folder) => {
+    const dir = recipes.botPath(folder); // checks the folder name
+    const bot = listSkills().bots.find((b) => b.folder === folder);
+    if (!bot) return { ok: false, error: "I can't find that bot any more." };
+    const file = share.exportBot(dir, bot.folder, path.join(WORK_DIR, 'Shared bots'));
+    if (!process.env.FRUVVO_NO_REVEAL) shell.showItemInFolder(file);
+    return { ok: true, file, name: path.basename(file) };
+  }));
+
+  // Add bots a teammate shared as a file (.skill or .zip).
+  ipcMain.handle('bots:import-file', guarded(async () => {
+    dialogOpen = true;
+    let r;
+    try {
+      r = await dialog.showOpenDialog(win, {
+        title: 'Add a shared bot',
+        buttonLabel: 'Add bot',
+        message: 'Pick the .skill file a teammate sent you.',
+        filters: [{ name: 'Shared bots', extensions: ['skill', 'zip'] }],
+        properties: ['openFile', 'multiSelections'],
+      });
+    } finally {
+      dialogOpen = false;
+      if (win && !win.isVisible()) showPanel();
+    }
+    if (r.canceled || !r.filePaths.length) return { ok: true, canceled: true, added: [], skipped: [], notes: [] };
+    const all = { added: [], skipped: [], notes: [] };
+    for (const file of r.filePaths) {
+      let tmp = null;
+      try {
+        tmp = share.unpackShared(file);
+        const one = recipes.importBots([tmp.pick]);
+        all.added.push(...one.added);
+        all.skipped.push(...one.skipped);
+        all.notes.push(...one.notes);
+      } catch (e) {
+        all.skipped.push({ name: path.basename(file), why: e.message || "couldn't be opened" });
+      } finally {
+        if (tmp) { try { fs.rmSync(tmp.root, { recursive: true, force: true }); } catch { /* temp files */ } }
+      }
+    }
+    return { ok: true, ...all };
   }));
 
   // Connections: which of your connectors (Slack, HubSpot...) a bot may use.

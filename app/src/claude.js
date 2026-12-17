@@ -141,18 +141,34 @@ async function findClaude({ refresh = false } = {}) {
 // First message: "/<skill> <message>". Follow-ups: just the message, plus
 // --resume so the bot remembers the chat. allowedTools: the connector tools
 // you ticked for this bot (see connectors.js); only mcp__ names are passed.
-function buildArgs({ command, message, sessionId, allowedTools = [] }) {
+// What to say to Claude Code: the bot's command first, or a follow-up in the same chat.
+function promptFor({ command, message, sessionId }) {
   const text = String(message || '').trim();
-  let prompt;
-  if (sessionId) {
-    // A message starting with "-" would be read as a command-line option.
-    prompt = text.startsWith('-') ? ' ' + text : text;
-  } else {
-    prompt = `/${command}${text ? ' ' + text : ''}`;
-  }
-  const args = ['-p', prompt, '--output-format', 'json', ...PERMISSION_ARGS];
+  if (sessionId) return text;
+  return `/${command}${text ? ' ' + text : ''}`;
+}
+
+function allowedArgs(allowedTools) {
   const tools = (Array.isArray(allowedTools) ? allowedTools : []).filter((t) => /^mcp__[A-Za-z0-9_-]+$/.test(t));
-  if (tools.length) args.push('--allowedTools', tools.join(','));
+  return tools.length ? ['--allowedTools', tools.join(',')] : [];
+}
+
+// The older one-shot form: the message goes on the command line, the reply comes back as one JSON.
+function buildArgs({ command, message, sessionId, allowedTools = [] }) {
+  let prompt = promptFor({ command, message, sessionId });
+  // A message starting with "-" would be read as a command-line option.
+  if (sessionId && prompt.startsWith('-')) prompt = ' ' + prompt;
+  const args = ['-p', prompt, '--output-format', 'json', ...PERMISSION_ARGS, ...allowedArgs(allowedTools)];
+  if (sessionId) args.push('--resume', sessionId);
+  return args;
+}
+
+// How bots run: a JSON conversation over stdin and stdout. When a tool needs a
+// yes (a tool you haven't ticked, or one your organization says to approve every
+// time), Claude Code asks Fruvvo, and Fruvvo asks you.
+function buildStreamArgs({ sessionId, allowedTools = [] }) {
+  const args = ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose',
+    '--permission-prompt-tool', 'stdio', ...PERMISSION_ARGS, ...allowedArgs(allowedTools)];
   if (sessionId) args.push('--resume', sessionId);
   return args;
 }
@@ -290,8 +306,147 @@ async function exec(args, { requestId = null, sessionId = null, cwd, timeoutMs =
   });
 }
 
-function run({ requestId, command, message, sessionId = null, allowedTools = [], cwd, timeoutMs = DEFAULT_TIMEOUT_MS }) {
-  return exec(buildArgs({ command, message, sessionId, allowedTools }), { requestId, sessionId, cwd, timeoutMs });
+// Anything Claude Code would ask a person about reaches Fruvvo as a
+// "can_use_tool" request. Fruvvo's answer goes back on stdin. Without an
+// onPermission handler every such request is refused, as before.
+const NO_HANDLER = { behavior: 'deny', message: 'Nobody is here to approve this tool.' };
+
+async function execStream(args, prompt, { requestId = null, sessionId = null, cwd, timeoutMs = DEFAULT_TIMEOUT_MS,
+  onPermission = null, onPermissionDone = null } = {}) {
+  const bin = await findClaude();
+  if (!bin) return { isError: true, code: 'not-found', text: NOT_FOUND_TEXT, sessionId };
+  const env = childEnv();
+  if (bin.viaNode) env.ELECTRON_RUN_AS_NODE = '1';
+
+  return new Promise((resolve) => {
+    let child;
+    try {
+      child = spawn(bin.file, [...bin.prefix, ...args], { cwd, env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
+    } catch (e) {
+      cached = null;
+      resolve({ isError: true, text: `Couldn't start Claude Code: ${e.message}`, sessionId });
+      return;
+    }
+    if (requestId) running.set(requestId, child);
+    let buf = '';
+    let err = '';
+    let tail = '';
+    let result = null;
+    let sid = sessionId;
+    let timedOut = false;
+    let settled = false;
+    const asks = new Set(); // permission requests still waiting for an answer
+    const declined = new Set(); // tools the person said no to in this run
+    const timer = setTimeout(() => { timedOut = true; terminate(child); }, timeoutMs);
+    const send = (o) => { try { child.stdin.write(JSON.stringify(o) + '\n'); } catch { /* it closed */ } };
+    const closeInput = () => { try { child.stdin.end(); } catch { /* already closed */ } };
+    const endAsks = () => {
+      for (const id of asks) { try { if (onPermissionDone) onPermissionDone(id); } catch { /* window gone */ } }
+      asks.clear();
+    };
+    const finish = (r) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      if (requestId) running.delete(requestId);
+      endAsks();
+      resolve(r);
+    };
+
+    const answer = async (msg) => {
+      const req = msg.request || {};
+      const id = String(msg.request_id || '');
+      if (req.subtype !== 'can_use_tool') {
+        send({ type: 'control_response', response: { subtype: 'error', request_id: id, error: 'Not supported by Fruvvo' } });
+        return;
+      }
+      const ask = {
+        id: `${requestId || 'run'}:${id}`,
+        tool: String(req.tool_name || ''),
+        input: req.input && typeof req.input === 'object' ? req.input : {},
+        reason: reasonText(req.decision_reason) || (typeof req.description === 'string' ? req.description : ''),
+        title: typeof req.title === 'string' ? req.title : '',
+      };
+      let decision = NO_HANDLER;
+      if (onPermission) {
+        asks.add(ask.id);
+        try { decision = (await onPermission(ask)) || NO_HANDLER; } catch { decision = NO_HANDLER; }
+        asks.delete(ask.id);
+      }
+      if (settled) return;
+      if (decision.behavior === 'allow') {
+        send({ type: 'control_response', response: { subtype: 'success', request_id: id,
+          response: { behavior: 'allow', updatedInput: ask.input } } });
+      } else {
+        if (decision.byPerson) declined.add(ask.tool);
+        send({ type: 'control_response', response: { subtype: 'success', request_id: id,
+          response: { behavior: 'deny', message: decision.message || NO_HANDLER.message } } });
+      }
+    };
+
+    child.stdout.setEncoding('utf8');
+    child.stderr.setEncoding('utf8');
+    child.stdin.on('error', () => { /* it closed; 'close' decides */ });
+    child.stdout.on('data', (d) => {
+      buf += d;
+      let nl;
+      while ((nl = buf.indexOf('\n')) >= 0) {
+        const line = buf.slice(0, nl).trim();
+        buf = buf.slice(nl + 1);
+        if (!line) continue;
+        let msg = null;
+        if (line.startsWith('{')) { try { msg = JSON.parse(line); } catch { /* not JSON */ } }
+        if (!msg) { if (tail.length < 20000) tail += line + '\n'; continue; }
+        if (msg.session_id) sid = msg.session_id;
+        if (msg.type === 'control_request') { answer(msg); continue; }
+        if (msg.type === 'result') {
+          result = msg;
+          // The turn is over: no more messages, so Claude Code can exit.
+          closeInput();
+          const t = setTimeout(() => { if (child.exitCode === null && child.signalCode === null) terminate(child); }, 5000);
+          if (t.unref) t.unref();
+        }
+      }
+    });
+    child.stderr.on('data', (d) => { if (err.length < 200000) err += d; });
+    child.on('error', (e) => {
+      cached = null;
+      finish({ isError: true, text: `Couldn't start Claude Code (${e.code || e.message}).`, sessionId });
+    });
+    child.on('close', (code) => {
+      if (child.fruvvoStopped && !result) {
+        finish({ isError: false, stopped: true, text: 'Stopped.', sessionId: sid || null });
+        return;
+      }
+      if (timedOut && !result) {
+        const mins = Math.round(timeoutMs / 60000);
+        finish({ isError: true, text: `No reply after ${mins} minutes, so I stopped waiting. Try a smaller request.`, sessionId });
+        return;
+      }
+      const r = parseResult(result ? JSON.stringify(result) : tail, err, code, sid);
+      // Don't offer "Allow and try again" for a tool you just said no to.
+      if (Array.isArray(r.denied) && declined.size) r.denied = r.denied.filter((t) => !declined.has(t));
+      finish(r);
+    });
+
+    send({ type: 'user', session_id: '', parent_tool_use_id: null, message: { role: 'user', content: [{ type: 'text', text: prompt }] } });
+  });
+}
+
+function reasonText(r) {
+  if (!r) return '';
+  if (typeof r === 'string') return r.slice(0, 300);
+  if (typeof r === 'object') {
+    const t = r.reason || r.message || r.description || r.title;
+    if (typeof t === 'string') return t.slice(0, 300);
+  }
+  return '';
+}
+
+function run({ requestId, command, message, sessionId = null, allowedTools = [], cwd, timeoutMs = DEFAULT_TIMEOUT_MS,
+  onPermission = null, onPermissionDone = null }) {
+  return execStream(buildStreamArgs({ sessionId, allowedTools }), promptFor({ command, message, sessionId }),
+    { requestId, sessionId, cwd, timeoutMs, onPermission, onPermissionDone });
 }
 
 function draft({ requestId, prompt, cwd = os.tmpdir(), timeoutMs = DRAFT_TIMEOUT_MS }) {
@@ -334,6 +489,6 @@ function stopAll() {
 }
 
 module.exports = {
-  run, draft, exec, stop, stopAll, authStatus, findClaude, buildArgs, draftArgs, parseResult,
+  run, draft, exec, execStream, stop, stopAll, authStatus, findClaude, buildArgs, buildStreamArgs, promptFor, draftArgs, parseResult,
   parseJson, childEnv, resolveWindowsShim, needsSignIn, PERMISSION_ARGS,
 };
