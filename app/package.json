@@ -1,7 +1,7 @@
 {
   "name": "fruvvo",
   "productName": "Fruvvo",
-  "version": "1.2.2",
+  "version": "1.2.3",
   "private": true,
   "description": "Your Claude Code skills as little bots in the menu bar (Mac) or system tray (Windows).",
   "main": "main.js",

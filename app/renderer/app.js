@@ -83,6 +83,21 @@
 <path d="M${24 - smile} 29.5q${smile} ${(smile * 0.85).toFixed(2)} ${smile * 2} 0" fill="none" stroke="${INK}" stroke-width="2.6" stroke-linecap="round"/>
 </svg>`;
   }
+  // Fruvvo's own face, the same as the app icon: a little fruit with a leaf.
+  function logoSVG() {
+    const id = 'lg' + (++uid);
+    return `<svg viewBox="0 0 48 48" aria-hidden="true">
+<defs><linearGradient id="${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFE87A"/><stop offset="1" stop-color="#F9C800"/></linearGradient></defs>
+<path d="M24 11.8L25.5 5.9" stroke="#6B4A1E" stroke-width="2.3" stroke-linecap="round"/>
+<path d="M-6.75 0Q0-7.1 6.75 0Q0 7.1-6.75 0Z" fill="#40E86F" transform="translate(31.5 7.6) rotate(-28.6)"/>
+<circle cx="24" cy="28.3" r="18.3" fill="url(#${id})" stroke="#ECB100" stroke-width=".9"/>
+<ellipse cx="16.5" cy="19.3" rx="4.1" ry="2.2" fill="#fff" opacity=".55" transform="rotate(-34 16.5 19.3)"/>
+<ellipse cx="13.5" cy="33.5" rx="3.2" ry="2.1" fill="#FF86AD" opacity=".8"/><ellipse cx="34.5" cy="33.5" rx="3.2" ry="2.1" fill="#FF86AD" opacity=".8"/>
+<circle cx="18" cy="29" r="2.8" fill="${INK}"/><circle cx="30" cy="29" r="2.8" fill="${INK}"/>
+<circle cx="18.9" cy="27.95" r="1.05" fill="#fff"/><circle cx="30.9" cy="27.95" r="1.05" fill="#fff"/>
+<path d="M20.7 33.35A3.55 3.55 0 0 0 27.3 33.35" fill="none" stroke="${INK}" stroke-width="2" stroke-linecap="round"/>
+</svg>`;
+  }
   function dots(color) {
     const d = el('span', 'dots');
     d.style.setProperty('--c', color);
@@ -1073,7 +1088,7 @@
   }
 
   // ---------- wiring ----------
-  $('logo').innerHTML = faceSVG('fruvvo', '#F9C800');
+  $('logo').innerHTML = logoSVG();
   $('refresh').addEventListener('click', () => loadBots(true));
   $('quit').addEventListener('click', () => api.quit());
   $('open-folder').addEventListener('click', () => api.openFolder('work'));
