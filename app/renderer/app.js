@@ -766,6 +766,7 @@
     if (/auth/.test(s.status)) return ['Needs sign-in', 'warn'];
     if (s.status === 'failed') return ['Not working', 'bad'];
     if (s.status === 'pending') return ['Connecting', 'warn'];
+    if (s.status === 'disabled') return ['Turned off', 'warn'];
     return [s.status, 'warn'];
   }
 
@@ -775,6 +776,7 @@
         : 'Sign in to it in Claude Code (type /mcp there), then click refresh up top.';
     }
     if (s.status === 'failed') return "It isn't answering right now. Try refresh in a minute.";
+    if (s.status === 'disabled') return 'It is turned off in Claude Code for your Fruvvo folder. Type /mcp in Claude Code there to turn it on.';
     if (s.status === 'connected') return 'It has no tools Fruvvo can use.';
     return 'Not ready yet. Click refresh in a moment.';
   }
@@ -791,7 +793,7 @@
     const botName = displayName(c.bot.name);
     if (c.loading) {
       const row = el('div', 'row');
-      row.append(dots('#F9C800'), document.createTextNode('Looking for your connectors. This can take up to 30 seconds...'));
+      row.append(dots('#F9C800'), document.createTextNode('Looking for your connectors. This can take up to 30 seconds while Claude Code connects to each app...'));
       setStatus('conn-status', 'work', [row]);
       return;
     }
@@ -807,15 +809,34 @@
       return;
     }
     const openPage = () => api.openConnectorsPage();
+    const acct = r.account || null;
+    const who = acct && acct.email ? acct.email + (acct.org ? ` (${acct.org})` : '') : '';
     if (!c.servers.length) {
       const empty = el('div', 'conn-empty');
-      empty.append(el('p', 'h', 'No connectors yet'),
-        el('p', null, 'Connect apps like Slack, HubSpot or Google Drive on claude.ai, then click refresh up top. They show up here while you are signed in to Claude Code with your Claude account.'),
-        button('btn primary', 'Open claude.ai connectors', openPage));
+      if (acct && (acct.apiKey || acct.signedOut)) {
+        empty.append(el('p', 'h', 'Sign in with your Claude account'),
+          el('p', null, acct.signedOut
+            ? "Claude Code isn't signed in, so it can't see your claude.ai connectors."
+            : 'Claude Code is using an API key or a token, not your Claude account, so it can\u2019t see your claude.ai connectors.'),
+          button('btn primary', 'Sign in', signIn));
+      } else if (who) {
+        empty.append(el('p', 'h', 'No connectors in this account'),
+          el('p', null, `Claude Code is signed in as ${who}. It can only see apps connected in that same account and organization on claude.ai.`),
+          el('p', null, 'On claude.ai, check the account and organization at the bottom left, connect your apps there, then click refresh up top.'),
+          button('btn primary', 'Open claude.ai connectors', openPage));
+      } else {
+        empty.append(el('p', 'h', 'No connectors yet'),
+          el('p', null, 'Connect apps like Slack, HubSpot or Google Drive on claude.ai, then click refresh up top. They show up here while you are signed in to Claude Code with your Claude account.'),
+          button('btn primary', 'Open claude.ai connectors', openPage));
+      }
       body.append(empty);
     } else {
       body.append(el('p', 'hint', `${botName} can only use what you tick. Tools that change things stay off unless you tick them.`));
     }
+    if (r.waiting) {
+      body.append(el('p', 'hint', `Still connecting to ${r.waiting} app${r.waiting === 1 ? '' : 's'}. Click refresh up top in a few seconds.`));
+    }
+    if (who && c.servers.length) body.append(el('p', 'hint', `From ${who} on claude.ai.`));
     for (const n of c.needs.filter((x) => !x.server)) {
       const miss = el('div', 'conn-miss');
       miss.append(el('p', null, `${botName} works with ${n.name}, but it isn't one of your connectors yet.`),

@@ -324,7 +324,8 @@ function registerIpc() {
       const s = connectors.matchNeed(n, servers);
       return { name: n.name, writes: n.writes, server: s ? s.name : null, ticks: s ? connectors.defaultTicks(s, n) : [] };
     });
-    return { ok: true, found: found.ok, code: found.code || null, error: found.error || null, servers, allowed, needs };
+    return { ok: true, found: found.ok, code: found.code || null, error: found.error || null, servers, allowed, needs,
+      account: found.account || null, waiting: found.waiting || 0 };
   }));
 
   ipcMain.handle('conn:set', guarded(({ folder, tools } = {}) => {
